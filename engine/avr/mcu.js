@@ -1,0 +1,128 @@
+// L'ATmega328P completo: core + periferiche + registro degli eventi.
+// È un'EMULAZIONE: esegue il codice macchina vero ciclo per ciclo. Dove il modello è
+// semplificato rispetto al chip, lo dice docs/FEDELTA.md.
+'use strict';
+(function (G) {
+const ESE = G.ESE = G.ESE || {};
+
+// Pin della scheda Arduino Uno R3 ↔ pin del chip (schema elettrico Arduino Uno Rev3)
+const UNO_PINS = {
+  D0: 'D0', D1: 'D1', D2: 'D2', D3: 'D3', D4: 'D4', D5: 'D5', D6: 'D6', D7: 'D7',
+  D8: 'B0', D9: 'B1', D10: 'B2', D11: 'B3', D12: 'B4', D13: 'B5',
+  A0: 'C0', A1: 'C1', A2: 'C2', A3: 'C3', A4: 'C4', A5: 'C5',
+};
+
+class Atmega328p {
+  constructor(opts = {}) {
+    const dev = ESE.ATMEGA328P;
+    this.fcpu = opts.fcpu || 16000000;
+    this.cpu = new ESE.AvrCpu({ flashBytes: dev.FLASHEND + 1, ramEnd: dev.RAMEND });
+    const P = ESE.Periph;
+    this.gpio = new P.Gpio(this);
+    this.timer0 = new P.Timer(this, 0, 8);
+    this.timer1 = new P.Timer(this, 1, 16);
+    this.timer2 = new P.Timer(this, 2, 8);
+    this.extint = new P.ExtInt(this);
+    this.adc = new P.Adc(this);
+    this.usart = new P.Usart(this);
+    this.wdt = new P.Watchdog(this);
+    this.eeprom = new P.Eeprom(this);
+    this.spi = new P.Spi(this);
+    // GPIOR0 è un registro libero: qui fa anche da canale di debug (ogni scrittura viene registrata).
+    this.debugOut = [];
+    { const g0 = ESE.ATMEGA328P.regs.find(r => r.name === 'GPIOR0').addr;
+      this.cpu.writeHooks[g0] = v => { this.cpu.data[g0] = v; this.debugOut.push(v); }; }
+    // Solo le periferiche attive vengono aggiornate a ogni istruzione: un timer fermo non costa nulla.
+    this.allPeripherals = [this.gpio, this.timer0, this.timer1, this.timer2, this.extint, this.adc, this.usart, this.wdt, this.eeprom, this.spi];
+    this.cpu.peripherals = [];
+    const cpuReset = this.cpu.reset.bind(this.cpu);
+    this.cpu.reset = cause => { this.cpu.peripherals = this.allPeripherals; cpuReset(cause); this.refresh(); };
+    for (let a = 0x20; a < 0x100; a++) {
+      const h = this.cpu.writeHooks[a];
+      this.cpu.writeHooks[a] = h ? (v, ad) => { h(v, ad); this.refresh(); } : null;
+    }
+    const t = (tm, nm) => {
+      const d = this.cpu.data, A = tm.A, v = tm.vec, list = [];
+      const mk = (vec, bit, name) => ({ vec, name, pending: () => ((d[A.msk] >> bit) & 1) && ((d[A.ifr] >> bit) & 1), ack: () => { d[A.ifr] &= ~(1 << bit); } });
+      if (v.CAPT) list.push(mk(v.CAPT, 5, nm + '_CAPT'));
+      list.push(mk(v.A, 1, nm + '_COMPA'), mk(v.B, 2, nm + '_COMPB'), mk(v.OVF, 0, nm + '_OVF'));
+      return list;
+    };
+    // Priorità: vettore più basso = priorità più alta (datasheet §12 "Interrupts")
+    this.cpu.irqSources = [
+      ...this.extint.sources(), ...this.wdt.sources(), ...t(this.timer2, 'TIMER2'), ...t(this.timer1, 'TIMER1'), ...t(this.timer0, 'TIMER0'),
+      ...this.spi.sources(), ...this.usart.sources(), ...this.adc.sources(), ...this.eeprom.sources(),
+    ].sort((a, b) => a.vec - b.vec);
+    this.cpu.sleepEnabled = () => this.cpu.data[0x53] & 1;   // SMCR.SE
+    this.analog = {};            // tensione sugli ingressi analogici: { 0: 2.5, ... } oppure funzioni del tempo
+    this.vcc = 5.0;
+    this.irqLog = []; this.raisedAt = {}; this.floating = new Set();
+    this.names = {}; for (const r of ESE.ATMEGA328P.regs) this.names[r.addr] = r.name;
+    this.cpu.on('irq', e => {
+      const key = e.name; const raised = this.raisedAt[key];
+      this.irqLog.push({ vec: e.vec, name: e.name, enter: e.cycle - 4, raisedAt: raised !== undefined ? raised : null, exit: null, depth: this.cpu.depth });
+      delete this.raisedAt[key];
+    });
+    this.cpu.on('reti', e => { for (let i = this.irqLog.length - 1; i >= 0; i--) if (this.irqLog[i].exit === null) { this.irqLog[i].exit = e.cycle; break; } });
+    this.resets = [];
+    this.cpu.reset('power-on');
+  }
+
+  refresh() {
+    if (!this.allPeripherals) return;
+    const prev = this.cpu.peripherals;
+    const next = this.allPeripherals.filter(p => p.isActive());
+    for (const p of next) if (!prev.includes(p) && p.activate) p.activate();
+    this.cpu.peripherals = next;
+  }
+  // Una periferica ha alzato un flag d'interrupt: ricorda quando, per misurare la latenza.
+  raised(src, bit) {
+    const names = { 0: ['TIMER0_OVF', 'TIMER0_COMPA', 'TIMER0_COMPB'], 1: ['TIMER1_OVF', 'TIMER1_COMPA', 'TIMER1_COMPB'], 2: ['TIMER2_OVF', 'TIMER2_COMPA', 'TIMER2_COMPB'] };
+    let key;
+    if (typeof src === 'number') key = bit === 5 ? 'TIMER1_CAPT' : names[src][bit];
+    else key = { INT: 'INT' + bit, PCINT: 'PCINT' + bit, ADC: 'ADC', UDRE: 'USART_UDRE', TXC: 'USART_TX', RX: 'USART_RX', WDT: 'WDT', SPI: 'SPI_STC' }[src];
+    if (key && !(key in this.raisedAt)) this.raisedAt[key] = this.cpu.cycles;
+  }
+  analogIn(ch) {
+    const pinV = this.gpio.ports.C.volt[ch];
+    let v = this.analog[ch];
+    if (typeof v === 'function') v = v(this.cpu.cycles / this.fcpu);
+    if (v === undefined || v === null) v = pinV;
+    if (v === undefined || v === null) { const lv = ch < 7 ? this.gpio.ports.C.level[ch] : -1; v = lv === 1 ? this.vcc : 0; }
+    return v;
+  }
+  noteFloating(pin) {
+    if (this.floating.has(pin)) return;
+    this.floating.add(pin);
+    this.cpu.diag('flottante', `Il pin P${pin} è un ingresso senza pull-up e senza nulla collegato: sul chip vero leggerebbe valori casuali. Qui legge 0.`, { pin });
+  }
+  pullupDisabled() { return (this.cpu.data[0x55] >> 4) & 1; }   // MCUCR.PUD
+
+  loadHex(text) { const img = ESE.Hex.parse(text); this.cpu.loadBytes(img.bytes); this.cpu.reset('power-on'); return img; }
+  loadImage(bytes) { this.cpu.loadBytes(bytes); this.cpu.reset('power-on'); }
+
+  resetFrom(cause) {
+    this.resets.push({ cause, cycle: this.cpu.cycles });
+    this.cpu.reset(cause);
+    this.cpu.emit('diag', { kind: 'reset', msg: `Reset (${cause}) al ciclo ${this.cpu.cycles}.`, cycle: this.cpu.cycles });
+  }
+  // Brown-out: sotto la soglia il chip resta in reset (BODLEVEL 2,7 V assunto, Tabella 29-12: VBOT tip. 2,7 V)
+  setVcc(v) {
+    const was = this.vcc; this.vcc = v; this.adc.avcc = v;
+    if (v < 2.7 && was >= 2.7) { this.brownout = true; this.cpu.halted = true; this.cpu.haltReason = 'brown-out'; }
+    if (v >= 2.7 && this.brownout) { this.brownout = false; this.cpu.halted = false; this.resetFrom('brown-out'); }
+  }
+
+  // Comodità per chi scrive i test e le visualizzazioni
+  pin(name) { return UNO_PINS[name] || name; }
+  level(name) { return this.gpio.level(this.pin(name)); }
+  drive(name, v) { this.gpio.setExternal(this.pin(name), v); }
+  reg(name) { const r = ESE.ATMEGA328P.regs.find(x => x.name === name); return this.cpu.data[r.addr]; }
+  get ms() { return this.cpu.cycles * 1000 / this.fcpu; }
+  runMs(ms, stopFn) { this.cpu.run(Math.round(ms * this.fcpu / 1000), stopFn); }
+  uartText() { return this.usart.sent.map(s => String.fromCharCode(s.byte)).join(''); }
+}
+
+ESE.Atmega328p = Atmega328p;
+ESE.UNO_PINS = UNO_PINS;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
