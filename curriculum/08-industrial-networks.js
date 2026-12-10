@@ -426,7 +426,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'cavo-usb'],
+    needs: ['arduino-uno', 'usb-seriale'],
     safety: ['Si usa solo la porta USB della scheda: nessun segnale esterno sui pin RXD/TXD.', 'Il caricamento del firmware sulla scheda parte solo dopo la tua conferma.'],
     steps: ['Carica la soluzione del parser sulla scheda.', 'Da un terminale seriale che sa inviare byte esadecimali, a 9600 baud, invia 7E 01 05 e il CRC giusto (calcolalo con l\'esercizio n01-predict-crc), poi lo stesso frame con un CRC sbagliato.', 'Invia solo 7E 03 01 e aspetta: deve tornare «T». Conta quanti frame su 100 inviati in sequenza ottengono la risposta «A».'],
     measure: [{ key: 'ok', label: 'Frame con risposta «A» su 100 inviati', unit: 'frame' }],
@@ -882,7 +882,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'modulo-rs485', 'adattatore-usb-rs485', 'resistori', 'breadboard'],
+    needs: ['arduino-uno', 'rs485', 'adattatore-usb-rs485', 'resistori', 'breadboard'],
     safety: ['Transceiver RS-485 alimentati a 5 V dalla scheda: nessun bus industriale esistente collegato al banco.', 'Un solo resistore da 120 Ω per estremo della linea.', 'Il caricamento del firmware sulla scheda parte solo dopo la tua conferma.'],
     steps: ['Collega il modulo RS-485 (DI a D1, RO a D0, DE e /RE insieme a D2) e l\'adattatore USB-RS485 del PC con un doppino A-A, B-B.', 'Carica lo slave Modbus. Con un programma master Modbus sul PC (8E1, 9600) leggi i registri 0–7 dello slave 17.', 'Con l\'analizzatore logico misura il ritardo fra la discesa di DE e la fine dell\'ultimo bit di stop.'],
     measure: [{ key: 'tail', label: 'Ritardo fra fine dell\'ultimo bit di stop e discesa di DE', unit: 'µs' }],

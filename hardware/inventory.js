@@ -40,6 +40,13 @@ ESE.INVENTORY = [
   { id: 'stepper', cat: 'Attuatori', it: 'Motore passo-passo con driver (es. 28BYJ-48 + ULN2003)', en: 'Stepper motor with driver', note: 'Alimentazione separata; il driver va comandato dai pin, il motore mai.' },
   { id: 'display', cat: 'Uscite', it: 'Display (a 7 segmenti o LCD a caratteri)', en: 'Display', note: 'Controllare corrente dei segmenti e tensione della retroilluminazione.' },
   // comunicazione
+  { id: 'rele-5v', cat: 'Attuatori', it: 'Relè con bobina a 5 V (o modulo relè)', en: '5 V relay', note: 'Bobina pilotata da transistor con diodo di ricircolo; contatti usati solo a bassissima tensione.' },
+  { id: '74hc00', cat: 'Semiconduttori', it: 'Porte NAND 74HC00', en: 'Quad NAND gate', note: 'Logica CMOS a 5 V; ingressi inutilizzati collegati a GND o VCC.' },
+  { id: 'regolatore-7805', cat: 'Alimentazione', it: 'Regolatore lineare 7805', en: 'Linear regulator', note: 'Condensatori d\'ingresso e d\'uscita come nel datasheet; dissipa (Vin − 5 V) · I.' },
+  { id: 'optoisolatore', cat: 'Semiconduttori', it: 'Optoisolatore (es. PC817)', en: 'Optocoupler', note: 'Resistenza in serie al LED interno; lato uscita con pull-up verso i 5 V della scheda.' },
+  { id: 'ntc-10k', cat: 'Sensori', it: 'Termistore NTC 10 kΩ', en: 'NTC thermistor', note: 'In partitore con un resistore da 10 kΩ; curva da calibrare.' },
+  { id: 'microinterruttore', cat: 'Ingressi', it: 'Microinterruttore (finecorsa)', en: 'Limit switch', note: 'Usato come contatto NC verso GND con pull-up: un filo rotto si legge come «finecorsa raggiunto».' },
+  { id: 'adattatore-usb-rs485', cat: 'Comunicazione', it: 'Adattatore USB–RS-485', en: 'USB to RS-485 adapter', note: 'Per collegare il PC come master Modbus al bus della scheda.' },
   { id: 'rs485', cat: 'Comunicazione', it: 'Modulo transceiver RS-485 (es. MAX485)', en: 'RS-485 transceiver module', note: 'Terminazione da 120 Ω agli estremi del bus.' },
   { id: 'can', cat: 'Comunicazione', it: 'Modulo CAN (controller SPI + transceiver)', en: 'CAN module', note: 'Verificare il quarzo del modulo e la terminazione del bus.' },
 ];

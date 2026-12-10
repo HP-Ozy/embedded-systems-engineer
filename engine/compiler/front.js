@@ -33,7 +33,7 @@ function headers() {
       '#define INT16_MAX 32767', '#define INT16_MIN (-32767-1)', '#define UINT16_MAX 65535U', '#define INT32_MAX 2147483647L',
       '#define INT32_MIN (-2147483647L-1)', '#define UINT32_MAX 4294967295UL'].join('\n'),
     'stdbool.h': '#define bool _Bool\n#define true 1\n#define false 0',
-    'stddef.h': '#define NULL ((void *)0)\ntypedef unsigned int size_t;',
+    'stddef.h': '#define NULL ((void *)0)\ntypedef unsigned int size_t;\n#define offsetof(T, m) __builtin_offsetof(T, m)',
     'avr/io.h': io.join('\n'),
     'avr/interrupt.h': '#define sei() __builtin_sei()\n#define cli() __builtin_cli()\n#define reti() __builtin_reti()',
     'util/delay.h': '// _delay_ms e _delay_us vogliono una costante nota alla compilazione, come in avr-libc',

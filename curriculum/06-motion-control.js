@@ -460,7 +460,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'driver-motore', 'motore-dc', 'alimentatore-esterno', 'breadboard'],
+    needs: ['arduino-uno', 'driver-motore', 'motore-dc', 'alimentatore', 'breadboard'],
     safety: ['Il motore si alimenta SEMPRE dal driver e da un\'alimentazione separata (pila o alimentatore a bassa tensione, 6–12 V), mai da un pin dell\'Arduino né dai suoi 5 V.', 'Masse in comune fra Arduino, driver e alimentazione del motore.', 'Diodi di ricircolo presenti (integrati nel modulo driver o esterni).', 'Albero libero e niente dita vicino a parti in rotazione; fissa il motore al banco.'],
     steps: ['Collega EN, IN1, IN2 del modulo driver a D9, D7, D8 e il motore alle uscite del ponte.', 'Carica la soluzione della sfida finale e prova marcia, indietro, frenata e ruota libera con dei cavetti verso GND sugli ingressi.', 'Con il motore in marcia al 50 %, misura con il multimetro (in DC) la tensione media ai capi del motore.', 'Confronta il tempo di arresto con frenata e con ruota libera (cronometro o video al rallentatore).'],
     measure: [{ key: 'vs', label: 'Tensione di alimentazione del driver', unit: 'V' }, { key: 'vm', label: 'Tensione media sul motore al 50 %', unit: 'V' }],
@@ -775,7 +775,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'encoder-rotativo', 'breadboard'],
+    needs: ['arduino-uno', 'encoder', 'breadboard'],
     safety: ['Encoder a 5 V con uscite compatibili TTL; un encoder industriale a 24 V (HTL) o differenziale richiede un ricevitore o un adattatore di livello, mai collegato diretto ai pin.', 'Encoder meccanici da pannello: aggiungi pull-up (anche interni) e ricorda che rimbalzano (s03).'],
     steps: ['Collega A a D2, B a D3, comune a GND; attiva i pull-up interni se le uscite sono open collector o a contatto.', 'Carica la soluzione di a02-write con un\'uscita su un LED o con il debugger per vedere pos.', 'Fai un giro completo lento della manopola e annota il conteggio.', 'Ruota velocemente e torna esattamente al punto di partenza: il conteggio torna a zero?'],
     measure: [{ key: 'giro', label: 'Conteggi in un giro', unit: 'conteggi' }, { key: 'ppr', label: 'Impulsi per giro dichiarati', unit: 'PPR' }],
@@ -1065,13 +1065,396 @@ ${PID_MAIN}`,
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'driver-motore', 'motore-dc-encoder', 'alimentatore-esterno', 'breadboard'],
+    needs: ['arduino-uno', 'driver-motore', 'motore-dc', 'alimentatore', 'breadboard'],
     safety: ['Motore alimentato dal driver con alimentazione separata a bassa tensione; masse in comune.', 'Fissa il motore: un anello instabile può farlo vibrare o scattare al massimo.', 'Per simulare il carico frena l\'albero con un dito protetto da un panno solo con motori piccoli (pochi watt) e a bassa velocità; mai con riduttori di coppia elevata.'],
     steps: ['Collega il motore con encoder come negli strati a01 e a02.', 'Carica la soluzione della sfida finale con setpoint 100.', 'Prova prima solo il proporzionale (KI = 0): annota la velocità a regime (con un LED o con la seriale se l\'hai già).', 'Poi con il PI: frena leggermente l\'albero e osserva il duty che sale per compensare.'],
     measure: [{ key: 'yp', label: 'Velocità a regime con solo P (conteggi/10 ms)', unit: 'conteggi' }],
     compare: m => [`Errore a regime con solo P: ${100 - m.yp} conteggi su 100. Da qui puoi stimare il guadagno reale del tuo motore: K ≈ y / (Kp · e) = ${(m.yp / (1.5 * Math.max(1, 100 - m.yp))).toFixed(2)} conteggi/10 ms per punto di duty (nel modello vale 2).`],
   },
   next: 'a04 passa al controllo di posizione in anello aperto con i motori passo-passo; r02 e r04 mostrano come far convivere l\'anello di controllo con altri compiti senza perdere la periodicità.',
+});
+
+// ───────────────────────── a04 ─────────────────────────
+
+// Parametri del profilo trapezoidale degli esercizi (passi/s, passi/s²)
+const TV0 = 400, TVMAX = 2000, TACC = 20000;
+const isqrtJs = x => { let r = Math.floor(Math.sqrt(x)); while (r * r > x) r--; while ((r + 1) * (r + 1) <= x) r++; return r; };
+// Intervalli attesi (µs) dopo ogni passo k di un movimento di n passi
+const trapIntervals = n => { const out = []; for (let k = 0; k < n - 1; k++) out.push(Math.floor(1e6 / Math.min(TVMAX, isqrtJs(TV0 * TV0 + 2 * TACC * Math.min(k, n - 1 - k))))); return out; };
+const ISQRT_C = `static uint16_t isqrt32(uint32_t x) {        // radice quadrata intera, bit per bit
+    uint32_t r = 0, b = 1UL << 30;
+    while (b > x) b >>= 2;
+    while (b) {
+        if (x >= r + b) { x -= r + b; r = (r >> 1) + b; }
+        else r >>= 1;
+        b >>= 2;
+    }
+    return (uint16_t)r;
+}`;
+const risingEdges = (m, P, pin) => P.edges(m, pin).filter(e => e.level === 1).map(e => e.cycle);
+
+ESE.layer({
+  id: 'a04', domain: 6, title: 'Motori passo-passo, traiettorie trapezoidali, finecorsa e homing, sincronizzazione assi', en: 'Steppers, trapezoidal profiles, limit switches and homing, axis synchronization',
+  requires: ['a03'],
+  objectives: [
+    'Pilotare un motore passo-passo con un driver STEP/DIR e calcolare passi per giro, risoluzione e velocità.',
+    'Generare un profilo di velocità trapezoidale con intervalli fra i passi calcolati con interi (v² = v0² + 2·a·s).',
+    'Scrivere una sequenza di homing robusta su un finecorsa che rimbalza: ricerca, arresto, ritorno lento, azzeramento.',
+    'Sincronizzare due assi su una retta con un algoritmo di Bresenham, in modo che partano e arrivino insieme.',
+  ],
+  observe: {
+    text: 'Il programma fa 300 passi con un profilo trapezoidale: nell\'analizzatore logico i fronti di STEP (D2) si infittiscono durante l\'accelerazione, restano equidistanti a velocità costante e si diradano in frenata. DIR (D5) resta alto: verso positivo.',
+    program: `#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <util/delay.h>
+#include <stdint.h>
+
+${ISQRT_C}
+
+volatile uint16_t k, n = 300;
+
+ISR(TIMER1_COMPA_vect) {
+    if (k >= n) { TIMSK1 = 0; return; }
+    PORTD |= (1 << PD2);                          // fronte di salita: un passo
+    uint16_t d = k < n - 1 - k ? k : n - 1 - k;   // passi dall'estremo più vicino
+    uint16_t v = isqrt32(${TV0}UL * ${TV0} + 2UL * ${TACC} * d);
+    if (v > ${TVMAX}) v = ${TVMAX};
+    OCR1A = (uint16_t)(2000000UL / v) - 1;        // conteggi da 0,5 µs
+    k++;
+    PORTD &= ~(1 << PD2);
+}
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD5);
+    PORTD |= (1 << PD5);                          // DIR = 1
+    OCR1A = 999;
+    TCCR1B = (1 << WGM12) | (1 << CS11);          // CTC, prescaler 8
+    TIMSK1 = (1 << OCIE1A);
+    sei();
+    while (1) { }
+}`,
+  },
+  theory: `## Il motore passo-passo
+Un motore passo-passo (stepper) ruota di un angolo fisso a ogni impulso di comando. Il tipo più diffuso (ibrido) ha **200 passi per giro**, cioè 1,8° per passo. Ha due fasi (bipolare) o quattro mezze fasi con presa centrale (unipolare). Eccitando le fasi in sequenza il rotore segue il campo:
+
+\`\`\`
+passo intero, due fasi accese:   A+B+ → A−B+ → A−B− → A+B− → ...
+\`\`\`
+
+Il **micropasso** (microstepping) alimenta le fasi con correnti sinusoidali a gradini: 1/2, 1/4 ... 1/16 di passo. Più fluido e silenzioso; la precisione reale di ogni micropasso però è inferiore a quella nominale, perché dipende dal carico.
+
+## Il driver STEP/DIR
+I driver integrati per stepper (le famiglie A4988, DRV8825, TMC2208 e simili sui moduli diffusi) regolano da soli la corrente nelle fasi con un **chopper** e offrono un'interfaccia semplice: un fronte di salita su **STEP** = un (micro)passo, il livello di **DIR** = il verso. Il firmware deve rispettare la larghezza minima dell'impulso e il tempo di preparazione di DIR prima del fronte, indicati nel datasheet del driver (dell'ordine del microsecondo).
+
+## Anello aperto e passi persi
+Lo stepper si usa di solito in **anello aperto**: il firmware conta i passi e presume che il motore li abbia fatti tutti. Funziona finché la coppia richiesta resta sotto quella disponibile. La coppia di uno stepper **cala al crescere della velocità** (l'induttanza delle fasi limita la corrente a frequenze alte). Se si chiede un salto di velocità troppo brusco, o un carico troppo grande, il rotore non riesce a seguire il campo: **perde passi** (o si blocca vibrando) e il firmware non lo sa. Per questo si accelera e si decelera con una rampa, e si rifà l'homing quando c'è un dubbio.
+
+## Il profilo trapezoidale
+Accelerazione costante a fino alla velocità di crociera, crociera, decelerazione simmetrica. Dalla cinematica a accelerazione costante:
+
+\`\`\`
+v² = v0² + 2·a·s          (s = passi percorsi dall'inizio della rampa)
+passi di rampa = (vmax² − v0²) / (2·a)
+durata della rampa = (vmax − v0) / a
+intervallo dopo il passo k = 1 / v_k
+\`\`\`
+
+Se il movimento è corto e la rampa di salita più quella di discesa superano i passi totali, la crociera non c'è: il profilo diventa **triangolare** e la velocità massima resta sotto vmax. Una formulazione comoda: la velocità dopo il passo k dipende dai passi che mancano all'estremo più vicino, \`d = min(k, n−1−k)\`, e vale \`min(vmax, √(v0² + 2·a·d))\`.
+
+Con interi: \`v0² + 2·a·d\` sta in 32 bit, la radice si calcola con un algoritmo intero bit per bit, l'intervallo in conteggi del timer è \`F_timer / v\`. Il calcolo va fatto **prima** che scada l'intervallo corrente (qui, nell'ISR del passo, per l'intervallo successivo). La nota applicativa Microchip AVR446 propone un'approssimazione ancora più economica, con una sola divisione per passo.
+
+## Finecorsa e homing
+Dopo l'accensione il firmware non sa dove si trova l'asse. L'**homing** porta l'asse su un riferimento: un **finecorsa** (limit switch) di zero.
+
+1. ricerca veloce verso il finecorsa;
+2. arresto appena il contatto è chiuso **in modo stabile** (antirimbalzo);
+3. ritorno lento nel verso opposto finché il contatto si riapre in modo stabile;
+4. quel punto è lo zero: la posizione di rilascio, a bassa velocità, è più ripetibile di quella d'impatto.
+
+Un contatto meccanico **rimbalza** (s03) per qualche millisecondo a ogni commutazione, e ha un'**isteresi**: si chiude in un punto e si riapre qualche passo più in là. Un homing che reagisce al primo cambiamento letto si azzera in un punto che dipende dal caso.
+
+Per la sicurezza i finecorsa si cablano spesso **normalmente chiusi** (NC): un filo rotto equivale a «finecorsa raggiunto» e ferma l'asse, invece di nascondere il guasto. I finecorsa di extra-corsa che proteggono la meccanica vanno anche nella catena di sicurezza hardware, non solo nel firmware (dominio 10).
+
+## Sincronizzare due assi
+Per andare in linea retta da (0, 0) a (dx, dy) gli assi devono partire e arrivare insieme. L'asse con più passi (asse principale) fa un passo a ogni tick; l'altro fa un passo solo quando l'errore accumulato lo richiede. È l'algoritmo di **Bresenham**, nato per tracciare rette sugli schermi, usato anche dai firmware CNC open source come GRBL:
+
+\`\`\`
+err = dM / 2
+ogni tick:  passo sull'asse principale
+            err += dm
+            se err >= dM: err -= dM, passo sull'asse secondario
+\`\`\`
+
+Solo somme e confronti fra interi; l'asse secondario non si scosta mai di più di mezzo passo dalla retta ideale.
+
+> Negli esercizi il motore è un **modello ideale**: ogni fronte di salita su STEP è un passo eseguito, senza perdite di passo, inerzia o risonanze; il finecorsa è un modello con isteresi di 3 passi e rimbalzi di durata fissa. Su una macchina vera la stessa rampa può essere troppo aggressiva per il carico: si verifica sperimentalmente con margine.`,
+  schematic: `
+   Arduino            driver STEP/DIR (es. modulo A4988/DRV8825)
+    D2 (PD2) ──────── STEP X        motore bipolare X ── 4 fili (A+, A−, B+, B−)
+    D5 (PD5) ──────── DIR X
+    D3 (PD3) ──────── STEP Y        motore bipolare Y
+    D6 (PD6) ──────── DIR Y
+    GND ───────────── GND logica     VMOT: alimentazione separata 8–24 V
+                                     con condensatore elettrolitico vicino al modulo
+    D8 (PB0) ──┬───── finecorsa X di zero ──── GND
+               └ pull-up interno (contatto chiuso = 0)`,
+  datasheet: [
+    { doc: 'Microchip AVR446: Linear speed control of stepper motor (application note)', ref: 'paragrafi sul calcolo del profilo di velocità e sull\'approssimazione dell\'intervallo fra i passi', what: 'rampa ad accelerazione costante calcolata in tempo reale su AVR' },
+    { doc: 'Microchip ATmega328P datasheet', ref: 'capitolo «16-bit Timer/Counter1 with PWM», paragrafo «Clear Timer on Compare Match (CTC) Mode»', what: 'intervalli variabili fra i passi riscrivendo OCR1A a ogni interrupt' },
+  ],
+  terms: { 'motore passo-passo': 'stepper motor', 'micropasso': 'microstepping', 'passi persi': 'missed steps', 'profilo trapezoidale': 'trapezoidal velocity profile', 'rampa di accelerazione': 'acceleration ramp', 'finecorsa': 'limit switch', 'azzeramento': 'homing', 'rimbalzo': 'contact bounce', 'isteresi': 'hysteresis', 'interpolazione lineare': 'linear interpolation' },
+  exercises: [
+    {
+      id: 'a04-predict', type: 'PREDICT', title: 'I numeri di una rampa',
+      text: `Un asse accelera da v0 = ${TV0} passi/s a vmax = ${TVMAX} passi/s con a = ${TACC} passi/s². La velocità dopo il passo k è min(vmax, √(v0² + 2·a·d)) con d = min(k, n−1−k), dove n sono i passi totali. Calcola le grandezze richieste.`,
+      ask: [
+        { label: 'Passi della rampa di accelerazione (parte intera di (vmax² − v0²)/(2a))', value: () => trapezio(0, TV0, TVMAX, TACC).ramp },
+        { label: 'Durata della rampa (ms)', value: () => (TVMAX - TV0) / TACC * 1000, tol: 0.5 },
+        { label: 'Velocità massima raggiunta in un movimento di 150 passi (passi/s, parte intera)', value: () => Math.min(TVMAX, isqrtJs(TV0 * TV0 + 2 * TACC * Math.floor((150 - 1) / 2))), tol: 1 },
+        { label: 'Intervallo fra i passi in crociera (µs)', value: () => 1e6 / TVMAX },
+      ],
+      hints: ['La rampa finisce quando √(v0² + 2·a·s) raggiunge vmax: risolvi per s. La durata è Δv / a.', 'Con n = 150 il passo «più lontano dagli estremi» ha d = 74: la rampa da 96 passi non si completa, il profilo è triangolare.', '(4 000 000 − 160 000) / 40 000 = 96; 1600 / 20 000 s = 80 ms; √(160 000 + 40 000 · 74) = √3 120 000 ≈ 1766; 1 / 2000 s = 500 µs.'],
+      explain: 'Un movimento di 150 passi non raggiunge mai la velocità di crociera: è più corto delle due rampe messe insieme (192 passi). È il caso normale per i piccoli spostamenti, e il generatore di profilo deve gestirlo da solo.',
+    },
+    {
+      id: 'a04-write', type: 'WRITE', title: 'Rampa trapezoidale a interi',
+      text: `All'accensione leggi sel = PINC & 7 (selettore su A0–A2) e fai n = 100·(sel + 1) passi in verso positivo (DIR = D5 alto) su STEP = D2. Dopo il passo k (k = 0 … n−2) l'intervallo fino al passo successivo è 1 000 000 / v_k µs (divisione intera), con v_k = min(${TVMAX}, isqrt(${TV0}² + 2·${TACC}·min(k, n−1−k))) e isqrt la radice quadrata intera per difetto. Usa Timer1 in CTC (prescaler 8): l'intervallo misurato fra due fronti di salita deve coincidere con quello calcolato entro ±2 µs.`,
+      starter: `#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+volatile uint16_t k, n;
+
+ISR(TIMER1_COMPA_vect) {
+    if (k >= n) { TIMSK1 = 0; return; }
+    PORTD |= (1 << PD2);
+    OCR1A = 999;                    // velocità costante: 2000 conteggi = 1 ms, nessuna rampa
+    k++;
+    PORTD &= ~(1 << PD2);
+}
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD5);
+    PORTD |= (1 << PD5);
+    n = 100 * ((PINC & 7) + 1);
+    OCR1A = 999;
+    TCCR1B = (1 << WGM12) | (1 << CS11);
+    TIMSK1 = (1 << OCIE1A);
+    sei();
+    while (1) { }
+}`,
+      solution: `#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <stdint.h>
+
+${ISQRT_C}
+
+volatile uint16_t k, n;
+
+ISR(TIMER1_COMPA_vect) {
+    if (k >= n) { TIMSK1 = 0; return; }
+    PORTD |= (1 << PD2);
+    uint16_t d = k < n - 1 - k ? k : n - 1 - k;
+    uint16_t v = isqrt32(${TV0}UL * ${TV0} + 2UL * ${TACC} * d);
+    if (v > ${TVMAX}) v = ${TVMAX};
+    uint16_t us = (uint16_t)(1000000UL / v);
+    OCR1A = 2 * us - 1;             // conteggi da 0,5 µs
+    k++;
+    PORTD &= ~(1 << PD2);
+}
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD5);
+    PORTD |= (1 << PD5);
+    n = 100 * ((PINC & 7) + 1);
+    OCR1A = 999;
+    TCCR1B = (1 << WGM12) | (1 << CS11);
+    TIMSK1 = (1 << OCIE1A);
+    sei();
+    while (1) { }
+}`,
+      scenarios: [0, 2, 1].map(sel => ({
+        name: `sel = ${sel}: ${100 * (sel + 1)} passi`, ms: [110, 230, 175][[0, 2, 1].indexOf(sel)],
+        setup: m => { [0, 1, 2].forEach(b => m.drive('C' + b, (sel >> b) & 1)); m.plant = stepper(m); },
+        check: (m, ref, P) => {
+          const n = 100 * (sel + 1), want = trapIntervals(n), r = risingEdges(m, P, 'D2');
+          const got = r.slice(1).map((c, i) => (c - r[i]) / 16);
+          const bad = want.findIndex((w, i) => got[i] === undefined || Math.abs(got[i] - w) > 2);
+          return [
+            [m.plant.pos === n, `Esattamente ${n} passi in verso positivo`, `posizione finale ${m.plant.pos}`],
+            [bad < 0, 'Ogni intervallo come da profilo trapezoidale (± 2 µs)', bad < 0 ? 'tutti corretti' : `dopo il passo ${bad}: ${got[bad] === undefined ? 'mancante' : P.fmt(got[bad], 1) + ' µs'}, atteso ${want[bad]} µs`],
+          ];
+        },
+      })),
+      hints: ['Nell\'ISR del passo k calcola l\'intervallo che porta al passo k+1 e scrivilo in OCR1A: in CTC vale subito, perché il contatore è appena ripartito da 0.', 'd = min(k, n−1−k); v = isqrt(v0² + 2·a·d) con aritmetica a 32 bit (costanti con UL), limitato a vmax; intervallo = 1 000 000 / v µs = 2 000 000 / v conteggi.', 'Una isqrt intera: r = 0, b = 1UL << 30; while (b > x) b >>= 2; while (b) { if (x >= r + b) { x −= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }. Poi OCR1A = 2·(1000000UL / v) − 1.'],
+      explain: 'Il calcolo con la radice costa qualche centinaio di cicli, ben dentro i 500 µs dell\'intervallo più corto. A velocità più alte si usano tabelle precalcolate o l\'approssimazione ricorsiva di AVR446, che richiede una sola divisione per passo.',
+    },
+    {
+      id: 'a04-fault', type: 'FAULT', title: 'Homing su un finecorsa che rimbalza',
+      text: 'All\'accensione l\'asse X (STEP = D2, DIR = D5, DIR = 1 verso positivo) deve fare l\'homing sul finecorsa di zero su D8 (contatto verso GND, pull-up interno: 0 = chiuso). Sequenza: ricerca in verso negativo a un passo ogni 1 ms finché il finecorsa è chiuso in modo stabile; poi ritorno in verso positivo, un passo alla volta, finché il contatto è aperto in modo stabile: quella posizione è lo zero. Poi vai a +100 passi (un passo ogni 1 ms) e scrivi 1 in GPIOR0. Il finecorsa rimbalza per alcuni millisecondi a ogni commutazione e si riapre qualche passo dopo il punto in cui si chiude. Il codice iniziale reagisce alla prima lettura: lo zero cambia con i rimbalzi. Rendilo ripetibile.',
+      starter: `#include <avr/io.h>
+#include <util/delay.h>
+#include <stdint.h>
+
+static void passo(uint8_t avanti) {
+    if (avanti) PORTD |= (1 << PD5); else PORTD &= ~(1 << PD5);
+    _delay_us(2);
+    PORTD |= (1 << PD2);
+    _delay_us(2);
+    PORTD &= ~(1 << PD2);
+}
+static uint8_t chiuso(void) { return !(PINB & (1 << PB0)); }
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD5);
+    PORTB |= (1 << PB0);                       // pull-up sul finecorsa
+    while (!chiuso()) { passo(0); _delay_ms(1); }
+    while (chiuso()) { passo(1); _delay_ms(2); }
+    for (uint8_t i = 0; i < 100; i++) { passo(1); _delay_ms(1); }
+    GPIOR0 = 1;
+    while (1) { }
+}`,
+      solution: `#include <avr/io.h>
+#include <util/delay.h>
+#include <stdint.h>
+
+static void passo(uint8_t avanti) {
+    if (avanti) PORTD |= (1 << PD5); else PORTD &= ~(1 << PD5);
+    _delay_us(2);
+    PORTD |= (1 << PD2);
+    _delay_us(2);
+    PORTD &= ~(1 << PD2);
+}
+static uint8_t chiuso(void) { return !(PINB & (1 << PB0)); }
+// 1 se il finecorsa legge «voluto» per 20 letture consecutive a 250 µs (5 ms)
+static uint8_t stabile(uint8_t voluto) {
+    for (uint8_t i = 0; i < 20; i++) {
+        if (chiuso() != voluto) return 0;
+        _delay_us(250);
+    }
+    return 1;
+}
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD5);
+    PORTB |= (1 << PB0);
+    while (!stabile(1)) { passo(0); _delay_ms(1); }      // ricerca
+    do { passo(1); _delay_ms(6); } while (!stabile(0));  // ritorno lento: attendi la fine dei rimbalzi
+    for (uint8_t i = 0; i < 100; i++) { passo(1); _delay_ms(1); }
+    GPIOR0 = 1;
+    while (1) { }
+}`,
+      scenarios: [[60, 300], [80, 400], [45, 350]].map(([p0, bus]) => ({
+        name: `Partenza a ${p0} passi dal finecorsa, rimbalzi da ${bus} µs`, ms: p0 + 160,
+        setup: m => { m.plant = stepper(m, { pos0: p0, sw: 'D8', swAt: 0, hyst: 3, bounces: 6, bounceUs: bus }); },
+        check: (m, ref, P) => {
+          const st = m.plant, want = st.c.swAt + st.c.hyst + 100;
+          return [
+            [!st.crash, 'L\'asse non urta il fondo meccanico', st.crash ? 'urto!' : 'nessun urto'],
+            [m.debugOut.includes(1), 'Sequenza completata (GPIOR0 = 1)', m.debugOut.includes(1) ? 'sì' : 'no'],
+            [st.pos === want, 'Posizione finale: rilascio del finecorsa + 100 passi, uguale in ogni prova', `${st.pos} (atteso ${want})`],
+          ];
+        },
+      })),
+      hints: ['Guarda D8 nell\'analizzatore logico subito dopo la chiusura e la riapertura: quante commutazioni vedi in pochi millisecondi?', 'Una lettura sola non basta: il contatto va considerato chiuso (o aperto) solo se resta tale per qualche millisecondo di letture consecutive. E nel ritorno lento, dopo ogni passo, aspetta che i rimbalzi siano finiti prima di decidere.', 'Scrivi stabile(voluto): 20 letture a 250 µs, ritorna 0 alla prima diversa. Ricerca: while (!stabile(1)) { passo(0); _delay_ms(1); }. Ritorno: do { passo(1); _delay_ms(6); } while (!stabile(0));'],
+      explain: 'Lo zero «giusto» è il primo passo in cui il contatto è davvero riaperto: con antirimbalzo e ritorno lento è sempre lo stesso, qualunque sia la posizione di partenza e la durata dei rimbalzi. Il codice iniziale invece si azzera su un rimbalzo e sbaglia di uno o due passi, in modo diverso a ogni prova: l\'errore peggiore, perché non si vede subito.',
+    },
+    {
+      id: 'a04-final', type: 'INTEGRATE', title: 'Due assi in linea retta (Bresenham)', final: true,
+      text: 'Due assi STEP/DIR: X con STEP = D2, DIR = D5; Y con STEP = D3, DIR = D6 (DIR = 1 verso positivo). All\'accensione leggi sx = PINC & 0x0F (A0–A3) e sy = (PINB >> 2) & 0x0F (D10–D13) e calcola dx = (sx − 8)·25, dy = (sy − 8)·25. Muovi gli assi in linea retta: l\'asse con più passi fa un passo ogni 500 µs esatti (Timer1), l\'altro passi distribuiti con Bresenham, nello stesso tick. A ogni passo i dell\'asse principale, l\'asse secondario deve aver fatto i·|d_min|/|d_max| passi, con errore massimo di 1. Alla fine scrivi 1 in GPIOR0.',
+      starter: `#include <avr/io.h>
+#include <util/delay.h>
+#include <stdint.h>
+
+static void passo(uint8_t step_bit) {
+    PORTD |= step_bit; _delay_us(2); PORTD &= ~step_bit;
+}
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD3) | (1 << PD5) | (1 << PD6);
+    int16_t dx = ((int16_t)(PINC & 0x0F) - 8) * 25;
+    int16_t dy = ((int16_t)((PINB >> 2) & 0x0F) - 8) * 25;
+    if (dx < 0) { dx = -dx; } else PORTD |= (1 << PD5);
+    if (dy < 0) { dy = -dy; } else PORTD |= (1 << PD6);
+    for (int16_t i = 0; i < dx; i++) { passo(1 << PD2); _delay_us(500); }   // prima tutto X ...
+    for (int16_t i = 0; i < dy; i++) { passo(1 << PD3); _delay_us(500); }   // ... poi tutto Y
+    GPIOR0 = 1;
+    while (1) { }
+}`,
+      solution: `#include <avr/io.h>
+#include <avr/interrupt.h>
+#include <util/delay.h>
+#include <stdint.h>
+
+volatile int16_t dM, dm, err, i;
+volatile uint8_t bitM, bitm;
+
+ISR(TIMER1_COMPA_vect) {
+    if (i >= dM) { TIMSK1 = 0; GPIOR0 = 1; return; }
+    uint8_t s = bitM;
+    err += dm;
+    if (err >= dM) { err -= dM; s |= bitm; }
+    PORTD |= s;
+    i++;
+    _delay_us(2);
+    PORTD &= ~s;
+}
+
+int main(void) {
+    DDRD |= (1 << PD2) | (1 << PD3) | (1 << PD5) | (1 << PD6);
+    int16_t dx = ((int16_t)(PINC & 0x0F) - 8) * 25;
+    int16_t dy = ((int16_t)((PINB >> 2) & 0x0F) - 8) * 25;
+    if (dx < 0) dx = -dx; else PORTD |= (1 << PD5);
+    if (dy < 0) dy = -dy; else PORTD |= (1 << PD6);
+    if (dx >= dy) { dM = dx; dm = dy; bitM = 1 << PD2; bitm = 1 << PD3; }
+    else          { dM = dy; dm = dx; bitM = 1 << PD3; bitm = 1 << PD2; }
+    err = dM / 2;
+    OCR1A = 999;                                  // 1000 · 0,5 µs = 500 µs
+    TCCR1B = (1 << WGM12) | (1 << CS11);
+    TIMSK1 = (1 << OCIE1A);
+    sei();
+    while (1) { }
+}`,
+      scenarios: [[15, 5], [6, 14], [0, 9], [12, 12]].map(([sx, sy]) => {
+        const dx = (sx - 8) * 25, dy = (sy - 8) * 25, nM = Math.max(Math.abs(dx), Math.abs(dy));
+        return {
+          name: `dx = ${dx}, dy = ${dy}`, ms: nM * 0.5 + 15,
+          setup: m => {
+            [0, 1, 2, 3].forEach(b => { m.drive('C' + b, (sx >> b) & 1); m.drive('B' + (b + 2), (sy >> b) & 1); });
+            m.px = stepper(m, { step: 'D2', dir: 'D5' }); m.py = stepper(m, { step: 'D3', dir: 'D6' });
+          },
+          check: (m, ref, P) => {
+            const xMaj = Math.abs(dx) >= Math.abs(dy), maj = xMaj ? m.px : m.py, min = xMaj ? m.py : m.px;
+            const dMin = Math.min(Math.abs(dx), Math.abs(dy));
+            const per = maj.steps.slice(1).map((s, k) => (s.cycle - maj.steps[k].cycle) / 16);
+            const badPer = per.find(p => Math.abs(p - 500) > 3);
+            let dev = 0, at = -1;
+            maj.steps.forEach((s, k) => {
+              const nmin = min.steps.filter(q => q.cycle < s.cycle + 4000).length;
+              const d = Math.abs(nmin - (k + 1) * dMin / nM);
+              if (d > dev) { dev = d; at = k + 1; }
+            });
+            return [
+              [m.px.pos === dx && m.py.pos === dy, 'Posizione finale (dx, dy)', `(${m.px.pos}, ${m.py.pos})`],
+              [badPer === undefined && maj.steps.length === nM, 'Asse principale: un passo ogni 500 µs ± 3', badPer === undefined ? `${maj.steps.length} passi` : P.fmt(badPer, 1) + ' µs'],
+              [dev <= 1, 'Asse secondario sempre entro 1 passo dalla retta ideale', at < 0 ? 'scarto 0' : `scarto massimo ${P.fmt(dev, 2)} al passo ${at}`],
+              [m.debugOut.includes(1), 'Fine movimento segnalata (GPIOR0 = 1)', m.debugOut.includes(1) ? 'sì' : 'no'],
+            ];
+          },
+        };
+      }),
+      hints: ['Prima scegli l\'asse principale (quello con |d| maggiore) e fissa i versi su DIR; poi un timer a 500 µs genera i tick.', 'Bresenham: err parte da dM/2; a ogni tick passo sull\'asse principale, err += dm; se err >= dM allora err −= dM e passo anche sul secondario, nello stesso impulso.', 'ISR(TIMER1_COMPA_vect): if (i >= dM) { TIMSK1 = 0; GPIOR0 = 1; return; } s = bitM; err += dm; if (err >= dM) { err −= dM; s |= bitm; } PORTD |= s; i++; _delay_us(2); PORTD &= ~s; — con OCR1A = 999, CTC, prescaler 8.'],
+      explain: 'È il cuore di un interpolatore lineare CNC: solo somme e confronti, nessuna divisione nel tick. Un controllo vero aggiunge la rampa trapezoidale sulla frequenza del tick (lungo la traiettoria, non per singolo asse) e una coda di segmenti, così da non fermarsi a ogni spigolo.',
+    },
+  ],
+  lab: {
+    needs: ['arduino-uno', 'driver-motore', 'stepper', 'alimentatore', 'microinterruttore', 'breadboard'],
+    safety: ['Regola il limite di corrente del driver (trimmer) secondo il suo datasheet prima di collegare il motore.', 'Mai scollegare il motore con il driver alimentato: la sovratensione dell\'induttanza può distruggere il driver.', 'Alimentazione del motore separata (8–24 V a seconda del driver), condensatore elettrolitico vicino al modulo, masse in comune.', 'Il finecorsa è un microinterruttore verso GND con pull-up: nessuna tensione esterna sul pin.'],
+    steps: ['Collega STEP a D2, DIR a D5, il finecorsa fra D8 e GND.', 'Carica la soluzione di a04-write e osserva il motore accelerare e frenare; aumenta TACC finché il motore perde passi o si blocca.', 'Carica la soluzione dell\'homing, metti un segno sull\'albero e ripeti l\'homing cinque volte partendo da punti diversi.', 'Misura lo scarto massimo della posizione finale fra le prove.'],
+    measure: [{ key: 'scarto', label: 'Scarto massimo della posizione finale fra le prove', unit: 'gradi' }],
+    compare: m => [`Un passo intero vale 1,8°: lo scarto misurato corrisponde a ${(m.scarto / 1.8).toFixed(1)} passi. Con un homing ripetibile deve restare sotto un passo; di più indica rimbalzi non filtrati o passi persi durante la ricerca.`],
+  },
+  next: 'r01–r04 affrontano i tempi: quanto presto un interrupt viene servito, come convivono più compiti periodici, perché le variabili condivise con le ISR richiedono sezioni critiche. i03 riprende assi e anelli nella simulazione di una macchina.',
 });
 
 })(typeof globalThis !== 'undefined' ? globalThis : this);

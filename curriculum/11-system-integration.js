@@ -308,7 +308,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'pulsante', 'led', 'resistori', 'breadboard'],
+    needs: ['arduino-uno', 'pulsanti', 'led', 'resistori', 'breadboard'],
     safety: ['Pulsanti verso GND con i pull-up interni: nessuna tensione esterna, mai segnali a 24 V sui pin.', 'KM1 e H1 sono LED con resistore da 330 Ω: nessun contattore reale.', 'Il caricamento del firmware sulla scheda parte solo dopo la tua conferma.'],
     steps: ['Monta un pulsante fra D2 e GND (marcia) e un ponticello fra D3 e GND che fa da contatto NC di arresto; un altro ponticello fra D4 e GND (termico).', 'Carica la soluzione di i01-write e premi la marcia: KM1 si accende e resta acceso, H1 dopo mezzo secondo.', 'Togli il ponticello di D3: il motore si ferma. Rimettilo: non riparte da solo.', 'Con l\'oscilloscopio o l\'analizzatore logico misura il ritardo fra KM1 e H1.'],
     measure: [{ key: 'ton', label: 'Ritardo misurato fra KM1 e H1', unit: 'ms' }],
@@ -457,7 +457,7 @@ const telemCheck = (m, want) => {
 
 ESE.layer({
   id: 'i02', domain: 11, title: 'HMI, SCADA, telemetria e diagnostica', en: 'HMI, SCADA, telemetry and diagnostics',
-  requires: ['i01', 'n02'],
+  requires: ['i01', 'n02', 'p06'],
   objectives: [
     'Distinguere HMI, SCADA, historian e MES e il loro posto nella piramide dell\'automazione.',
     'Progettare un protocollo di telemetria a righe di testo con checksum, verificabile da un supervisore.',
@@ -851,7 +851,7 @@ Negli impianti grandi la logica è divisa fra più controllori collegati in rete
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'potenziometro', 'pulsante', 'led', 'resistori', 'breadboard'],
+    needs: ['arduino-uno', 'potenziometro', 'pulsanti', 'led', 'resistori', 'breadboard'],
     safety: ['Nessun liquido e nessuna pompa: il livello è simulato da un potenziometro su A0, il galleggiante da un ponticello fra D2 e GND.', 'La «pompa» è un LED con resistore su D8; l\'allarme è il LED di D13.', 'Il caricamento del firmware sulla scheda parte solo dopo la tua conferma.'],
     steps: ['Carica la soluzione di i03-plant con il ponticello D2–GND inserito.', 'Fai tu da impianto: con la pompa accesa ruota lentamente il potenziometro verso l\'alto, con la pompa spenta verso il basso (stai facendo una simulazione «umana» nell\'anello).', 'Togli il ponticello di D2: allarme. Premi reset, rimettilo, porta il cursore a 0: allarme di sensore.', 'Confronta con lo scenario dell\'emulatore: quale dei due è più facile da ripetere identico cento volte?'],
     measure: [{ key: 'v', label: 'Tensione sul cursore all\'accensione della pompa', unit: 'V' }],

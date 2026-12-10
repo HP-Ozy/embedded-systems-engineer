@@ -903,7 +903,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'cavo-usb', 'computer-terminale-seriale'],
+    needs: ['arduino-uno', 'usb-seriale'],
     safety: ['Il collegamento passa dal convertitore USB-seriale della scheda: nessun adattatore RS-232 sui pin D0 e D1.', 'Scollega eventuali dispositivi su D0/D1 prima di caricare il firmware.'],
     steps: ['Carica la soluzione dell\'interprete di comandi.', 'Apri un terminale seriale a 9600 baud 8N1 e prova i comandi, anche con il terminale impostato a 19 200 baud.', 'Se hai un analizzatore logico, misura la durata di un bit su D1.'],
     measure: [{ key: 'tbit', label: 'Durata di un bit misurata', unit: 'µs' }],
@@ -950,10 +950,10 @@ int main(void) {
     while (1) {
         SPDR = v;
         while (!(SPSR & (1 << SPIF))) { }
-        v = SPDR;                                    // azzera SPIF; il 595 non risponde: legge 0
-        PORTB |= (1 << PB2);
+        GPIOR1 = SPDR;                               // leggere SPDR completa l'azzeramento di SPIF
+        PORTB |= (1 << PB2);                         // latch: le uscite del 595 cambiano adesso
         PORTB &= ~(1 << PB2);
-        v = (v == 0) ? 1 : v;
+        v = (v << 1) | (v >> 7);                     // rotazione a sinistra di un bit
         _delay_ms(100);
     }
 }`,
@@ -1267,7 +1267,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', '74hc595', 'led', 'resistori', 'breadboard'],
+    needs: ['arduino-uno', 'shift-register', 'led', 'resistori', 'breadboard'],
     safety: ['Ogni LED del 595 con il suo resistore da 330 Ω o più: il 74HC595 ha anche un limite di corrente complessivo sui pin di alimentazione (vedi il suo datasheet).', 'Condensatore da 100 nF fra VCC e GND vicino al 595.'],
     steps: ['Collega il 595: SER a D11, SRCLK a D13, RCLK a D10, /OE a GND, /SRCLR a 5 V, otto LED con resistore sulle uscite.', 'Carica la soluzione di p08-write e verifica la luce che scorre.', 'Cambia SPCR aggiungendo DORD e osserva il verso.'],
     measure: [{ key: 'verso', label: 'Con DORD = 1 la luce scorre al contrario? (1 = sì, 0 = no)', unit: '' }],
@@ -1496,7 +1496,6 @@ int main(void) {
         wdt_reset();                             // un solo punto, a ciclo completato
     }
 }`,
-      require: [[/wdt_enable|WDTCSR/, 'Il recupero deve passare dal watchdog (wdt_enable).']],
       scenarios: [
         {
           name: 'Sensore sano', ms: 600, setup: m => m.drive('D2', 1),
@@ -1524,7 +1523,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'led', 'resistori', 'pulsante', 'breadboard'],
+    needs: ['arduino-uno', 'led', 'resistori', 'pulsanti', 'breadboard'],
     safety: ['Un ciclo di reset continui non danneggia la scheda, ma può rendere difficile il caricamento del firmware: in quel caso tieni premuto RESET e rilascialo all\'inizio del caricamento.'],
     steps: ['Carica la soluzione di p09-fault con un pulsante fra D2 e 5 V e un resistore da 10 kΩ fra D2 e GND.', 'Tieni premuto il pulsante (sensore sano), poi rilascialo: osserva il passaggio al modo sicuro.', 'Premi RESET sulla scheda e verifica che il funzionamento normale riprenda.'],
     measure: [{ key: 'tr', label: 'Tempo fra il rilascio e l\'accensione del LED di guasto, stimato', unit: 'ms' }],
@@ -1602,7 +1601,7 @@ L'interrupt **USART_UDRE** scatta finché il registro dati è vuoto e UDRIE0 = 1
 Il ricevitore è simmetrico: la ISR **USART_RX** legge UDR0 e lo mette nel buffer; attenzione, l'interrupt RX resta attivo **finché UDR0 non viene letto**, anche quando il buffer è pieno.
 
 ## Codici d'errore
-Valori negativi per gli errori, 0 per il successo, è una convenzione diffusa (anche in POSIX e in molti HAL). Un'alternativa è un enum di stato con il valore restituito in un parametro. Ciò che conta: ogni funzione che può fallire lo dice, e il chiamante controlla.
+Valori negativi per gli errori, 0 per il successo, è una convenzione diffusa (per esempio nel kernel Linux, che restituisce -EINVAL, -ENOMEM…, e in molti HAL). Un'alternativa è un enum di stato con il valore restituito in un parametro. Ciò che conta: ogni funzione che può fallire lo dice, e il chiamante controlla.
 
 > Nota sull'emulatore: gli interrupt USART sono emulati con le stesse condizioni di livello del chip (UDRE resta attivo finché UDR0 è vuoto e UDRIE0 = 1; RX finché UDR0 non è letto), quindi gli errori di progetto di un driver si vedono come sul chip vero: CPU rubata, byte persi, programma bloccato.`,
   schematic: `
@@ -1914,7 +1913,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'cavo-usb', 'computer-terminale-seriale', 'oscilloscopio'],
+    needs: ['arduino-uno', 'usb-seriale', 'oscilloscopio'],
     safety: ['Solo la seriale USB della scheda: nessuna tensione esterna sui pin.'],
     steps: ['Carica la soluzione di p10-final con D2 collegato a 5 V.', 'Apri il terminale a 9600 baud: deve comparire «ciao driver».', 'Con un oscilloscopio o un analizzatore logico su D13 e D1 verifica che D13 continui a commutare durante la trasmissione.'],
     measure: [{ key: 'fd13', label: 'Frequenza di D13 durante la trasmissione', unit: 'Hz' }],

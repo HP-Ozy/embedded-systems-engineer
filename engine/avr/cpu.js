@@ -13,6 +13,7 @@
 const ESE = G.ESE = G.ESE || {};
 
 const C = 0, Z = 1, N = 2, V = 3, S = 4, H = 5, T = 6, I = 7;
+const SINGLE_BIT = new Set([0x23, 0x26, 0x29, 0x35, 0x36, 0x37, 0x3B, 0x3C]);   // PINB/C/D, TIFR0/1/2, PCIFR, EIFR
 const SREG = 0x5F, SPL = 0x5D, SPH = 0x5E;
 
 class AvrCpu {
@@ -104,6 +105,7 @@ class AvrCpu {
       else if (this.serviceIrq()) return 4;
     }
     if (this.sleeping) { this.tick(1); return 1; }
+    if (this.pc >= this.flashWords) this.pc &= this.flashWords - 1;   // il PC a 14 bit del 328P si riavvolge
     let f = this.dec[this.pc];
     if (f === undefined) f = this.dec[this.pc] = this.decode(this.pc);
     const pc0 = this.pc;
@@ -189,6 +191,9 @@ class AvrCpu {
       case 0x9600: case 0x9700: { const d = 24 + ((op >> 4) & 3) * 2, K = ((op >> 2) & 0x30) | (op & 0xF), isSub = op & 0x100;
         return c => { adiw(c, d, K, isSub); c.pc++; return 2; }; }                                // ADIW / SBIW
       case 0x9800: case 0x9A00: { const a = 0x20 + ((op >> 3) & 0x1F), b = op & 7, set = op & 0x200;   // CBI / SBI
+        // Sui registri PINx e sui registri dei flag SBI/CBI agiscono sul solo bit indicato (datasheet: «The CBI and SBI
+        // instructions will only operate on the specified bit»): SBI su PINx inverte un solo pin, non tutti quelli a 1.
+        if (SINGLE_BIT.has(a)) return c => { c.write(a, set ? (1 << b) : 0); c.pc++; return 2; };
         return c => { const v = c.read(a); c.write(a, set ? v | (1 << b) : v & ~(1 << b)); c.pc++; return 2; }; }
       case 0x9900: case 0x9B00: { const a = 0x20 + ((op >> 3) & 0x1F), b = op & 7, want = (op & 0x200) ? 1 : 0;  // SBIC / SBIS
         return c => { if (((c.read(a) >> b) & 1) === want) return skipNext(c); c.pc++; return 1; }; }
@@ -268,6 +273,7 @@ class AvrCpu {
       case 0x9598: return c => { c.pc++; c.halt('BREAK'); return 1; };                                                   // BREAK
       case 0x95E8: return c => { c.diag('spm', 'SPM (scrittura della Flash) non è emulata in questa versione.'); c.pc++; return 1; };
     }
+    if (op === undefined) return c => { c.diag('opcode', `Il program counter (0x${(c.pc * 2).toString(16)}) è fuori dalla Flash: probabilmente un indirizzo di ritorno sbagliato sullo stack.`); c.halt('opcode'); return 1; };
     return c => { c.diag('opcode', `Istruzione non valida 0x${op.toString(16).padStart(4, '0')} all'indirizzo 0x${(c.pc * 2).toString(16)}.`); c.halt('opcode'); return 1; };
   }
 }

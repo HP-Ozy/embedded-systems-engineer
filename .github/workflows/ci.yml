@@ -22,6 +22,11 @@ jobs:
         run: |
           node tools/gen-regs.js
           git diff --exit-code engine/avr/regs-atmega328p.js
+      - name: Nessuna richiesta di rete nel codice servito al browser
+        run: |
+          ! grep -rnE "fetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|<script[^>]+src=\"https?:" index.html arena engine curriculum machines hardware
+      - name: La matrice di tracciabilità è aggiornata
+        run: node tools/gen-traceability.js --check
       - name: Prove
         run: node validation/run.js
 

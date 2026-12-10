@@ -63,5 +63,20 @@ for (const f of fs.readdirSync(exDir).filter(f => f.endsWith('.c')).sort()) {
     ok++; console.log(`✓ firmware ${f}  (avr-gcc ${g.size[0] + g.size[1]} B, ese-cc ${e.size.flash} B)`);
   } catch (err) { fail(`firmware ${f}`, err.stderr ? err.stderr.toString() : err.message); }
 }
+// 3. Le soluzioni di riferimento del curriculum e delle macchine devono compilare anche con avr-gcc
+//    (C standard più le estensioni della avr-libc), senza errori. Gli avvisi vengono mostrati.
+//    Il comportamento con avr-gcc si collauda nei punti 1 e 2; qui si verifica la portabilità del codice.
+const sols = [];
+for (const L of ESE.curriculum.LAYERS) for (const ex of L.exercises || []) if (ex.solution) sols.push([`${L.id}/${ex.id}`, ex.solution]);
+for (const M of ESE.machines.MACHINES) if (M.solution) sols.push([`macchina ${M.id}`, M.solution]);
+for (const [name, src] of sols) {
+  try {
+    const c = path.join(tmp, 'sol.c'), o = path.join(tmp, 'sol.elf');
+    fs.writeFileSync(c, src);
+    const r = require('child_process').spawnSync('avr-gcc', ['-mmcu=atmega328p', '-DF_CPU=16000000UL', '-Os', '-std=gnu11', '-Wall', '-o', o, c], { encoding: 'utf8' });
+    if (r.status !== 0) fail(`soluzione ${name}`, r.stderr.split('\n').filter(l => /error/.test(l)).slice(0, 3).join(' | '));
+    else { ok++; const w = (r.stderr.match(/warning:/g) || []).length; console.log(`✓ soluzione ${name}${w ? `  (${w} avvisi)` : ''}`); }
+  } catch (err) { fail(`soluzione ${name}`, err.message); }
+}
 console.log(`\n${ok} confronti superati, ${ko} falliti`);
 process.exit(ko ? 1 : 0);

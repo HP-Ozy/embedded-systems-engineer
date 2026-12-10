@@ -242,7 +242,8 @@ class Parser {
     // variabili condivise tra ISR e resto del programma senza volatile
     for (const [name, u] of this.usage) {
       const g = this.globals.find(x => x.name === name);
-      if (!g || g.type.volatile || g.type.const) continue;
+      let et = g && g.type; while (et && et.k === 'arr') et = et.of;   // per un array conta il qualificatore degli elementi
+      if (!g || g.type.volatile || g.type.const || et.volatile || et.const) continue;
       if (u.isr.size && u.main.size && (u.writeIsr || u.writeMain))
         this.warnings.push({ line: g.line, msg: `«${name}» è usata sia nell'interrupt (${[...u.isr].join(', ')}) sia in ${[...u.main].join(', ')}, ma non è volatile.`,
           hint: 'Questo compilatore didattico rilegge sempre la memoria, quindi qui funziona; avr-gcc con -Os può tenere il valore in un registro e non vedere mai le modifiche fatte dall\'interrupt. Dichiarala volatile.' });
@@ -636,6 +637,17 @@ class Parser {
       if (this.is('(') && this.isTypeStart(1)) { this.next(); size = this.typeName().size; this.expect(')'); }
       else { const e = this.unary(); size = e.type.size; }
       return { k: 'num', v: size, type: T.uint, line };
+    }
+    // offsetof(tipo, campo) di <stddef.h>: costante calcolata dalla disposizione della struct
+    if (t.t === 'id' && t.v === '__builtin_offsetof') {
+      this.next(); this.expect('(');
+      const st = this.typeName();
+      if (st.k !== 'struct') this.err('offsetof richiede una struct o una union', null, line);
+      this.expect(',');
+      const name = this.next().v, f = st.fields.find(x => x.name === name);
+      if (!f) this.err(`La struct ${st.tag} non ha un campo «${name}»`, null, line);
+      this.expect(')');
+      return { k: 'num', v: f.off, type: T.uint, line };
     }
     return this.postfix(this.primary());
   }

@@ -517,7 +517,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'pulsante', 'led', 'resistori', 'breadboard', 'multimetro'],
+    needs: ['arduino-uno', 'pulsanti', 'led', 'resistori', 'breadboard', 'multimetro'],
     safety: ['Il pulsante va fra il pin e GND: mai fra il pin e 5 V con il pin configurato come uscita a 0, sarebbe un cortocircuito.', 'Solo i 5 V della scheda: nessun segnale esterno a 12 o 24 V direttamente sul pin.', 'Il caricamento del firmware sulla scheda parte solo dopo la tua conferma.'],
     steps: ['Collega un pulsante fra D2 e GND e carica la soluzione del contapezzi con quattro LED su D8–D11.', 'Con il multimetro misura la tensione di D2 a pulsante rilasciato.', 'Metti il multimetro in serie fra D2 e GND (portata µA o mA) al posto del pulsante e misura la corrente del pull-up.', 'Carica il codice iniziale (senza antirimbalzo) e conta quante pressioni su dieci producono più di un incremento.'],
     measure: [{ key: 'v', label: 'Tensione di D2 a riposo', unit: 'V' }, { key: 'iua', label: 'Corrente del pull-up verso GND', unit: 'µA' }],
@@ -864,7 +864,7 @@ Durante una ISR gli altri interrupt sono bloccati (il bit I è a 0): una ISR lun
 ## Rimbalzi e interrupt
 Un pulsante che rimbalza su INT0 genera una raffica di interrupt: ogni rimbalzo è un fronte. Rimedi: filtro RC hardware, oppure disabilitare INT0 nella ISR e riabilitarlo dopo un tempo di stabilità (cancellando il flag rimasto alzato), oppure rinunciare all'interrupt e campionare con un timer.
 
-> Nota sulla simulazione: l'emulatore registra per ogni interrupt il ciclo in cui il flag si è alzato, l'ingresso nella ISR e il \`reti\`: la latenza misurata comprende il completamento dell'istruzione in corso e i 4 cicli di risposta. Il sincronizzatore dei pin e l'eventuale risveglio dallo sleep, che sul chip aggiungono cicli, non sono modellati.`,
+> Nota sulla simulazione: l'emulatore registra per ogni interrupt il ciclo in cui il flag si è alzato, l'ingresso nella ISR e il \`reti\`: la latenza mostrata va dal flag all'inizio della risposta, cioè comprende il completamento dell'istruzione in corso ma **non** i 4 cicli fissi di risposta (che vanno aggiunti per sapere quando parte il \`jmp\` del vettore). Il sincronizzatore dei pin e l'eventuale risveglio dallo sleep, che sul chip aggiungono cicli, non sono modellati.`,
   schematic: `
   Programma principale        evento su PD2 (fronte di discesa)
       │                               │
@@ -1162,7 +1162,7 @@ int main(void) {
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'pulsante', 'led', 'resistori', 'breadboard'],
+    needs: ['arduino-uno', 'pulsanti', 'led', 'resistori', 'breadboard'],
     safety: ['Pulsante fra D2 e GND, pull-up interno attivo.', 'Solo i 5 V della scheda.', 'Il caricamento del firmware sulla scheda parte solo dopo la tua conferma.'],
     steps: ['Carica il codice iniziale del contatore su INT0 con quattro LED su D8–D11.', 'Premi il pulsante 20 volte contando a voce e annota il valore finale (modulo 16).', 'Carica la soluzione con l\'antirimbalzo e ripeti.'],
     measure: [{ key: 'senza', label: 'Incrementi su 20 pressioni senza antirimbalzo (decodificati dai LED, tenendo conto del modulo 16)', unit: '' }, { key: 'con', label: 'Incrementi su 20 pressioni con antirimbalzo', unit: '' }],

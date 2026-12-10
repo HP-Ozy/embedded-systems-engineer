@@ -628,7 +628,7 @@ Bobine di relè, elettrovalvole e motori sono induttori: quando il transistor si
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'mosfet-logic-level', 'diodi', 'rele-5v', 'resistori', 'breadboard', 'multimetro'],
+    needs: ['arduino-uno', 'mosfet', 'diodi', 'rele-5v', 'resistori', 'breadboard', 'multimetro'],
     safety: ['Solo bassa tensione: il relè non deve commutare carichi di rete in questo esperimento.', 'Il diodo di ricircolo va montato prima di alimentare la bobina.', 'Massa comune fra Arduino e alimentazione della bobina.'],
     steps: ['Monta: 5 V → bobina del relè → drain; source a GND; diodo 1N4007 con catodo a 5 V e anodo sul drain.', 'Gate al pin D8 attraverso 220 Ω, e 100 kΩ fra gate e GND.', 'Con un filo porta D8 a 5 V (o usa il programma dello strato p01): misura la tensione fra drain e source e la corrente nella bobina.'],
     measure: [{ key: 'vds', label: 'VDS con relè eccitato', unit: 'V' }, { key: 'i', label: 'Corrente nella bobina', unit: 'mA' }],
@@ -932,7 +932,7 @@ Il **bilancio energetico** (power budget) somma i consumi di ogni blocco: microc
     },
   ],
   lab: {
-    needs: ['arduino-uno', 'pulsante', 'resistori', 'breadboard', 'multimetro', 'regolatore-7805', 'pila-9v'],
+    needs: ['arduino-uno', 'pulsanti', 'resistori', 'breadboard', 'multimetro', 'regolatore-7805', 'pila-9v'],
     safety: ['Solo pile o l\'alimentazione USB: nessuna tensione di rete.', 'Il 7805 può scaldare: non toccarlo durante la prova con carico.', 'Rispetta la piedinatura del regolatore (ingresso, massa, uscita) indicata nel datasheet del modello che hai.'],
     steps: ['Monta 5 V → 10 kΩ → nodo IN → pulsante → GND. Misura IN a pulsante aperto e premuto.', 'Alimenta un 7805 con la pila da 9 V, con un carico da 100 Ω in uscita (50 mA). Misura ingresso e uscita.', 'Calcola la potenza dissipata dal regolatore.'],
     measure: [{ key: 'vin', label: 'Ingresso del 7805', unit: 'V' }, { key: 'vout', label: 'Uscita del 7805', unit: 'V' }],

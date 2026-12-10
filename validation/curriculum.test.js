@@ -65,3 +65,8 @@ test('curriculum: stato degli strati calcolato dal contenuto', () => {
   if (!process.env.QUIET) console.log('    strati: ' + C.LAYERS.length + ' — ' + Object.entries(by).map(([k, v]) => `${k} ${v.length}`).join(', '));
   vero(C.LAYERS.length > 0);
 });
+test('curriculum: i componenti del laboratorio fisico esistono nell\'inventario', () => {
+  const inv = new Set(ESE.INVENTORY.map(x => x.id)), bad = [];
+  for (const L of ESE.curriculum.LAYERS) for (const n of (L.lab && L.lab.needs) || []) if (!inv.has(n)) bad.push(`${L.id}: ${n}`);
+  vero(bad.length === 0, 'componenti sconosciuti: ' + bad.join(', '));
+});

@@ -239,3 +239,30 @@ test('emulatore: la traccia dei pin non cresce senza limite', () => {
   m.runMs(400);
   vero(m.gpio.trace.length <= m.gpio.maxTrace, 'traccia limitata'); vero(m.gpio.truncatedBefore > 0);
 });
+test('periferiche: azzerare un flag da software annulla l\'istante registrato per la latenza', () => {
+  const { m } = cc(`#include <avr/io.h>
+#include <avr/interrupt.h>
+volatile uint8_t n;
+ISR(INT0_vect) { n++; }
+int main(void) { EICRA = (1 << ISC01); sei(); while (GPIOR1 == 0) { } EIFR = (1 << INTF0); EIMSK = (1 << INT0); while (1) { } }`);
+  m.drive('D2', 1); m.runMs(1); m.drive('D2', 0); m.runMs(1); m.drive('D2', 1);   // fronte con INT0 mascherato: flag alzato
+  m.cpu.write(0x4A, 1);                                                             // GPIOR1: il programma azzera il flag e abilita INT0
+  m.runMs(5); m.drive('D2', 0); m.runMs(1);
+  const L = ESE.probe.irqLatencyCycles(m, 'INT0');
+  vero(L && L.n === 1 && L.max < 20, 'latenza ' + JSON.stringify(L));
+});
+test('emulatore: SBI su PINB inverte un solo pin; un indirizzo di ritorno fuori dalla Flash si riavvolge', () => {
+  const { m } = cc(`#include <avr/io.h>\nint main(void) { DDRB = 0x21; PORTB = 0x01; PINB |= (1 << PINB5); GPIOR0 = PORTB; while (1) { } }`);
+  m.runMs(1); uguale(m.debugOut[0], 0x21, 'PB0 resta a 1, PB5 si accende');
+  const m2 = new ESE.Atmega328p(); m2.loadImage(ESE.Asm.assemble('ldi r16, 0xff\npush r16\npush r16\nret').bytes); m2.runMs(0.01);
+  vero(!m2.cpu.diagnostics.some(d => /fuori/.test(d.msg)) || m2.cpu.halted, 'nessuna eccezione JavaScript');
+});
+test('timer: azzerare COM1A1 scollega OC1A, il pin torna a seguire PORTB', () => {
+  const { m } = cc(`#include <avr/io.h>
+int main(void) { DDRB = (1 << PB1); TCCR1A = (1 << COM1A1) | (1 << WGM10); TCCR1B = (1 << WGM12) | (1 << CS10); OCR1A = 128;
+  while (GPIOR1 == 0) { } TCCR1A = (1 << WGM10); PORTB = 0; while (1) { } }`);
+  m.runMs(2); vero(ESE.probe.edges(m, 'B1', 0, 2).length > 10, 'PWM attivo');
+  m.cpu.write(0x4A, 1); m.runMs(3);
+  uguale(ESE.probe.edges(m, 'B1', 2.1, 5).length, 0, 'nessun fronte dopo lo scollegamento');
+  uguale(m.level('D9'), 0);
+});

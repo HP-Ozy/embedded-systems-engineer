@@ -12,7 +12,7 @@ const PROJECTS = [
   { n: 2, title: 'Motor Controller', it: 'Controllore di motore', where: 'Strati a01–a03: ponte H, encoder, PID di velocità e posizione su un modello di motore.' },
   { n: 3, title: 'Distributed Embedded Network', it: 'Rete di microcontrollori', where: 'Strati n01–n03, f02: framing, Modbus RTU su RS-485, arbitraggio CAN (simulato).' },
   { n: 4, title: 'Automated Conveyor Belt', it: 'Nastro trasportatore', machine: 'conveyor' },
-  { n: 5, title: 'Mini CNC Controller', it: 'Controllore CNC', where: 'Strato a04: stepper, profili trapezoidali, finecorsa, homing, interpolazione a due assi.', machine: 'cnc' },
+  { n: 5, title: 'Mini CNC Controller', it: 'Controllore CNC', where: 'Strato a04: stepper, profili trapezoidali, finecorsa, homing, interpolazione a due assi. Macchina simulata completa: in ROADMAP.' },
   { n: 6, title: 'Automated Filling Machine', it: 'Riempitrice automatica', machine: 'filling' },
   { n: 7, title: 'Industrial Printing Machine', it: 'Macchina da stampa industriale', machine: 'printing' },
 ];

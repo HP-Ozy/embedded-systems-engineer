@@ -45,7 +45,8 @@ class Atmega328p {
     this.cpu.reset = cause => { this.cpu.peripherals = this.allPeripherals; cpuReset(cause); this.refresh(); };
     for (let a = 0x20; a < 0x100; a++) {
       const h = this.cpu.writeHooks[a];
-      this.cpu.writeHooks[a] = h ? (v, ad) => { h(v, ad); this.refresh(); } : null;
+      const flagReg = ['TIFR0', 'TIFR1', 'TIFR2', 'EIFR', 'PCIFR'].find(n => ESE.ATMEGA328P.regs.find(r => r.name === n).addr === a);
+      this.cpu.writeHooks[a] = h ? (v, ad) => { if (flagReg) this.flagsCleared(flagReg, v); h(v, ad); this.refresh(); } : null;
     }
     const t = (tm, nm) => {
       const d = this.cpu.data, A = tm.A, v = tm.vec, list = [];
@@ -88,6 +89,12 @@ class Atmega328p {
     if (typeof src === 'number') key = bit === 5 ? 'TIMER1_CAPT' : names[src][bit];
     else key = { INT: 'INT' + bit, PCINT: 'PCINT' + bit, ADC: 'ADC', UDRE: 'USART_UDRE', TXC: 'USART_TX', RX: 'USART_RX', WDT: 'WDT', SPI: 'SPI_STC' }[src];
     if (key && !(key in this.raisedAt)) this.raisedAt[key] = this.cpu.cycles;
+  }
+  // Il software ha azzerato dei flag (scrivendo 1 nei registri dei flag): l'istante registrato non vale più,
+  // altrimenti l'interrupt successivo mostrerebbe una latenza falsa.
+  flagsCleared(reg, mask) {
+    const T = { TIFR0: ['TIMER0_OVF', 'TIMER0_COMPA', 'TIMER0_COMPB'], TIFR1: ['TIMER1_OVF', 'TIMER1_COMPA', 'TIMER1_COMPB', , , 'TIMER1_CAPT'], TIFR2: ['TIMER2_OVF', 'TIMER2_COMPA', 'TIMER2_COMPB'], EIFR: ['INT0', 'INT1'], PCIFR: ['PCINT0', 'PCINT1', 'PCINT2'] }[reg];
+    if (T) for (let b = 0; b < 8; b++) if ((mask >> b) & 1 && T[b]) delete this.raisedAt[T[b]];
   }
   analogIn(ch) {
     const pinV = this.gpio.ports.C.volt[ch];

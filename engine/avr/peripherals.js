@@ -142,7 +142,10 @@ class Timer {
       // FOCnx: forza un confronto senza alzare il flag (§15.9.2)
       cpu.data[this.A.b] = v & (bits === 8 ? 0x3F : 0xDF);
       if (bits === 8 && (v & 0xC0)) for (const ch of [0, 1]) if (v & (0x80 >> ch)) this.compareOutput(ch, true);
+      this.applyPins();
     };
+    // Cambiare i bit COMnx collega o scollega subito il pin dal timer: con COMnx = 0 il pin torna a seguire PORTx (§15.7.1)
+    cpu.writeHooks[this.A.a] = v => { cpu.data[this.A.a] = v; this.applyPins(); };
     this.lastTick = 0;
   }
   reset() { this.cnt = 0; this.ocr = [0, 0]; this.ocrBuf = [0, 0]; this.icr = 0; this.up = true; this.out = [0, 0]; this.lastTick = this.mcu.cpu.cycles; this.applyPins(); }

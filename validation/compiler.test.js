@@ -68,3 +68,10 @@ test('compilatore: mappa della memoria e codice di avvio', () => {
   uguale(m.cpu.data[0x100], 7, '.data copiata');
   vero(m.cpu.pc === r.debug.stop || m.cpu.pc === r.debug.stop + 1, 'dopo main il chip resta in __stop_program');
 });
+test('compilatore: offsetof di <stddef.h> è una costante (struct senza padding su AVR)', () => {
+  const E = ESE;
+  const r = E.cc.compile('#include <avr/io.h>\n#include <stddef.h>\nstruct S { char a; int b; long c; };\nstatic const unsigned int k = offsetof(struct S, c);\nint main(void) { GPIOR0 = offsetof(struct S, b); GPIOR0 = k; while (1) { } }');
+  vero(r.ok, JSON.stringify(r.errors[0]));
+  const m = new E.Atmega328p(); E.cc.load(m, r); m.runMs(1);
+  uguale(m.debugOut, [1, 3]);
+});
