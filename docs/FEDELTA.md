@@ -14,6 +14,7 @@ I tempi mostrati dall'emulatore sono **tempi simulati** (cicli di clock a 16 MHz
 
 - Set di istruzioni AVRe+ dell'ATmega328P, decodificato dalla parola di Flash, con i cicli per istruzione del manuale del set di istruzioni AVR. I valori sono confrontati con simavr per CALL, RCALL, RET, RETI, LD/ST, PUSH/POP, JMP e RJMP.
 - Interrupt: priorità per numero di vettore, risposta di 4 cicli, una istruzione eseguita sempre dopo SEI e RETI, annidamento se la ISR riabilita gli interrupt.
+- La latenza mostrata nella vista «Interrupt» va dal ciclo in cui si alza il flag all'inizio della risposta: comprende il completamento dell'istruzione in corso, non i 4 cicli fissi di risposta. Se il software azzera un flag prima che l'interrupt venga servito, l'istante registrato viene scartato.
 - `SBI`/`CBI` sui registri PINx e sui registri dei flag agiscono sul solo bit indicato, come previsto dal datasheet.
 - Il program counter a 14 bit si riavvolge; un salto fuori dal programma produce una diagnosi.
 - **Non emulati**: SPM (scrittura della Flash da firmware), fuse, lock bit, debugWIRE.
@@ -23,11 +24,11 @@ I tempi mostrati dall'emulatore sono **tempi simulati** (cicli di clock a 16 MHz
 | Periferica | Emulato | Semplificazioni |
 |---|---|---|
 | GPIO | DDR/PORT/PIN, scrittura di PINx che inverte, pull-up, PUD, override delle periferiche, diagnosi di ingressi flottanti e di cortocircuiti | nessun sincronizzatore d'ingresso (sul chip da ½ a 1½ cicli di ritardo); un ingresso flottante legge 0 con un avviso |
-| Timer0/1/2 | modi normale, CTC, PWM veloce, PWM a fase corretta; prescaler comune; doppio buffer di OCR; registro TEMP a 16 bit; input capture su ICP1 | Timer2 asincrono (quarzo a 32 kHz) non emulato |
+| Timer0/1/2 | modi normale, CTC, PWM veloce, PWM a fase corretta; prescaler comune; doppio buffer di OCR; registro TEMP a 16 bit; input capture su ICP1; OCR = TOP dà uscita fissa; azzerare COMnx restituisce subito il pin a PORTx | Timer2 asincrono (quarzo a 32 kHz) non emulato; le uscite si aggiornano a fine istruzione (fino a 1–2 cicli di ritardo apparente sui fronti hardware) |
 | INT0/INT1, PCINT | livello, fronti, flag, maschere | — |
 | ADC | 13 cicli ADC (25 la prima conversione), ADLAR, blocco ADCL/ADCH, free-running, riferimento AVcc | ingresso ideale (nessun condensatore di campionamento, nessun rumore se non quello dello scenario); i riferimenti interni sono modellati come valori nominali |
 | USART | forma d'onda TX sul pin, RX campionato al centro del bit, errore di baud, FIFO a 2 livelli, parità e bit di stop | — |
-| SPI master | trasferimento sui pin, flag SPIF | modalità slave non emulata |
+| SPI master | trasferimento sui pin, flag SPIF (cancellato leggendo SPSR e poi accedendo a SPDR), DORD | modalità slave non emulata; i fronti sono sempre quelli del modo 0 (CPOL e CPHA non cambiano la forma d'onda) |
 | Watchdog | sequenza temporizzata, oscillatore da 128 kHz, reset e interrupt, WDRF che forza WDE | tolleranza dell'oscillatore non modellata |
 | EEPROM | sequenza EEMPE/EEPE, scrittura di 3,4 ms, persistenza tra reset | nessuna usura |
 | Brown-out | soglia di 2,7 V (BODLEVEL assunto), reset tenuto finché la tensione non risale, BORF | isteresi non modellata |

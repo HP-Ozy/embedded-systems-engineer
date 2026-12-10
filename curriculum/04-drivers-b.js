@@ -115,7 +115,7 @@ In PWM **OCRnx è bufferizzato**: il valore scritto diventa attivo al TOP (fast)
 
 > Nei driver di potenza con condensatore di bootstrap il duty non può arrivare al 100 % (il condensatore deve ricaricarsi) e spesso c'è un tempo minimo di accensione: i firmware limitano il duty fra un minimo e un massimo. È quello che fa la sfida finale.
 
-> Nota sull'emulatore: il PWM dei tre timer è emulato ciclo per ciclo, con i registri OCR bufferizzati. Ai valori estremi (OCR = TOP, o bit COM azzerati mentre il timer gira) il modello non riproduce fedelmente il comportamento del chip: gli esercizi evitano di proposito quei casi.`,
+> Nota sull'emulatore: il PWM dei tre timer è emulato ciclo per ciclo, con i registri OCR bufferizzati. Anche i casi estremi seguono il datasheet: con OCR = BOTTOM resta un impulso di un ciclo del timer a ogni periodo, con OCR = TOP l'uscita è fissa, e azzerando i bit COM il pin torna subito a seguire PORTx. Per spegnere davvero un'uscita PWM si scollega il pin dal timer, non basta OCR = 0.`,
   schematic: `
   ATmega328P                     carico
    OC2A PB3 (D11) ──[330 Ω]──►|── GND        LED: luminosità ∝ duty

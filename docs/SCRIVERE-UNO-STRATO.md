@@ -85,7 +85,7 @@ La netlist è quella di `ESE.Circuit` (`R`, `V`, `I`, `SW`, `D` con `model`, `NM
 
 ## Il compilatore didattico ese-cc
 
-Le soluzioni devono compilare sia con **ese-cc** (nel browser) sia con **avr-gcc** (nella CI). ese-cc compila un sottoinsieme del C99 con le dimensioni di avr-gcc (`char` 8 bit con segno, `int` 16, `long` 32, puntatori 16). Non supporta: `float`/`double`, `long long`, `goto`, campi di bit, funzioni variadiche, VLA. Supporta struct/union/enum/typedef, puntatori a funzione, `ISR()`, `PROGMEM` con `pgm_read_byte/word`, `static`, `switch`, `asm("...")`, `_delay_ms/_delay_us` con argomento costante, `wdt_enable`, `sei/cli`. Header disponibili: `avr/io.h`, `avr/interrupt.h`, `avr/pgmspace.h`, `avr/wdt.h`, `avr/sleep.h`, `util/delay.h`, `stdint.h`, `stdbool.h`, `stddef.h`. Le API Arduino non esistono: il compilatore lo spiega allo studente.
+Le soluzioni devono compilare sia con **ese-cc** (nel browser) sia con **avr-gcc** (nella CI). ese-cc compila un sottoinsieme del C99 con le dimensioni di avr-gcc (`char` 8 bit con segno, `int` 16, `long` 32, puntatori 16). Non supporta: `float`/`double`, `long long`, `goto`, campi di bit, funzioni variadiche, VLA. Supporta struct/union/enum/typedef, puntatori a funzione, `ISR()`, `PROGMEM` con `pgm_read_byte/word`, `static`, `switch`, `asm("...")`, `_delay_ms/_delay_us` con argomento costante, `wdt_enable`, `sei/cli`. Header disponibili: `avr/io.h`, `avr/interrupt.h`, `avr/pgmspace.h`, `avr/wdt.h`, `avr/sleep.h`, `util/delay.h`, `stdint.h`, `stdbool.h`, `stddef.h` (con `NULL`, `size_t`, `offsetof`). Dettagli in [COMPILATORE.md](COMPILATORE.md). Le API Arduino non esistono: il compilatore lo spiega allo studente.
 
 ## Coerenza dei prerequisiti
 

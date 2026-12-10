@@ -189,7 +189,7 @@ class Timer {
       this.out[ch] = c === 1 ? this.out[ch] ^ 1 : c === 2 ? 0 : 1;
     } else if (m.kind === 'fast') {
       if (c === 1) { if (ch === 0 && m.topA) this.out[0] ^= 1; }
-      else this.out[ch] = c === 2 ? 0 : 1;
+      else if (this.ocr[ch] !== m.top) this.out[ch] = c === 2 ? 0 : 1;   // OCR = TOP: uscita fissa, nessun impulso (§15.7.3)
     } else if (m.kind === 'pc') {
       if (c === 1) { if (ch === 0 && m.topA) this.out[0] ^= 1; }
       else this.out[ch] = (c === 2) === this.up ? 0 : 1;
@@ -569,7 +569,8 @@ class Spi {
     this.mcu = mcu; const R = RG(), cpu = mcu.cpu;
     this.A = { cr: R.SPCR.addr, sr: R.SPSR.addr, dr: R.SPDR.addr };
     this.busy = null; this.rx = 0; this.slave = null; this.log = [];
-    cpu.writeHooks[this.A.dr] = v => this.start(v);
+    // SPIF si cancella leggendo SPSR con SPIF a 1 e poi accedendo (in lettura o in scrittura) a SPDR (§19.5.2 «SPSR»)
+    cpu.writeHooks[this.A.dr] = v => { this.mcu.cpu.data[this.A.sr] &= ~0x80; this.start(v); };
     cpu.readHooks[this.A.dr] = () => { this.mcu.cpu.data[this.A.sr] &= ~0x80; return this.rx; };   // leggere SPDR dopo SPSR cancella SPIF
     cpu.readHooks[this.A.sr] = () => this.mcu.cpu.data[this.A.sr];
     cpu.writeHooks[this.A.sr] = v => { const d = cpu.data; d[this.A.sr] = (d[this.A.sr] & 0xFE) | (v & 1); };

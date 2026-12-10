@@ -40,7 +40,7 @@ function runExercise(ex, source, opts = {}) {
   out.stage = 'run';
   // compareRef: false quando le verifiche non confrontano con l'esecuzione della soluzione (si risparmia metà del tempo)
   const ref = ex.solution && ex.compareRef !== false ? compileCached(ex.solution) : null;
-  if (ex.solution && !ref.ok) throw new Error(`La soluzione di «${ex.id}» non compila: ${ref.errors[0].msg} (riga ${ref.errors[0].line})`);
+  if (ref && !ref.ok) throw new Error(`La soluzione di «${ex.id}» non compila: ${ref.errors[0].msg} (riga ${ref.errors[0].line})`);
   let allOk = true;
   for (const sc of ex.scenarios || []) {
     const m = runScenario(r, sc);

@@ -266,3 +266,20 @@ int main(void) { DDRB = (1 << PB1); TCCR1A = (1 << COM1A1) | (1 << WGM10); TCCR1
   uguale(ESE.probe.edges(m, 'B1', 2.1, 5).length, 0, 'nessun fronte dopo lo scollegamento');
   uguale(m.level('D9'), 0);
 });
+test('timer: PWM veloce con OCR2A = 255 dà un\'uscita fissa a 1, senza impulsi', () => {
+  const { m } = cc(`#include <avr/io.h>\nint main(void) { DDRB = (1 << PB3); TCCR2A = (1 << COM2A1) | (1 << WGM21) | (1 << WGM20); OCR2A = 255; TCCR2B = (1 << CS21); while (1) { } }`);
+  m.runMs(3);
+  uguale(ESE.probe.edges(m, 'B3', 0.5, 3).length, 0, 'nessun fronte');
+  uguale(m.level('D11'), 1);
+});
+test('SPI: scrivere SPDR dopo aver letto SPSR cancella SPIF, il secondo trasferimento aspetta davvero', () => {
+  const { m } = cc(`#include <avr/io.h>
+int main(void) { DDRB = (1 << PB3) | (1 << PB5) | (1 << PB2); SPCR = (1 << SPE) | (1 << MSTR) | (1 << SPR1) | (1 << SPR0);
+  SPDR = 0x55; while (!(SPSR & (1 << SPIF))) { }
+  SPDR = 0xAA; while (!(SPSR & (1 << SPIF))) { }
+  GPIOR0 = 1; while (1) { } }`);
+  m.runMs(1);
+  // a fosc/128 un byte dura 8 · 128 = 1024 cicli: il programma deve proseguire solo dopo due byte interi
+  const at = m.debugLog[0].cycle, lastSck = ESE.probe.edges(m, 'B5', 0, 1).pop().cycle;
+  vero(at >= lastSck, `GPIOR0 scritto al ciclo ${at}, ultimo fronte di SCK al ciclo ${lastSck}`);
+});
