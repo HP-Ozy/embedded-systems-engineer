@@ -31,7 +31,10 @@ class Gpio {
     this.listeners = [];
     this.trace = []; this.maxTrace = 400000; this.truncatedBefore = 0;
   }
-  reset() { for (const L in this.ports) { this.ports[L].override.fill(null); this.ports[L].dirty = true; this.update(L, true); } }
+  reset(cause) {
+    for (const L in this.ports) { this.ports[L].override.fill(null); this.ports[L].dirty = true; this.update(L, true); }
+    if (cause === 'power-on' || !this.initial) { this.initial = {}; for (const L in this.ports) for (let b = 0; b < this.ports[L].n; b++) this.initial[L + b] = this.ports[L].level[b]; }
+  }
   isActive() { return false; }
   tick() {}
   onChange(f) { this.listeners.push(f); }
