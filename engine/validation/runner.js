@@ -68,7 +68,7 @@ function runExercise(ex, source, opts = {}) {
 
 // Esercizi senza codice dello studente: la risposta giusta viene calcolata eseguendo il programma o la formula
 function expectedAnswers(ex) {
-  if (ex.type === 'PREDICT' || ex.type === 'MEASURE') {
+  if (ex.program) {
     const r = compileCached(ex.program);
     if (!r.ok) throw new Error(`Il programma di «${ex.id}» non compila: ${r.errors[0].msg} (riga ${r.errors[0].line})`);
     const m = runScenario(r, ex);
@@ -98,5 +98,15 @@ function checkAnswers(ex, answers) {
   return { ok: items.every(x => x.ok), items, mcu: exp.mcu };
 }
 
-ESE.verify = { runExercise, runScenario, compileCached, expectedAnswers, checkAnswers, parseNumber, stripComments };
+// Esercizi sui circuiti (WIRE, REPAIR, MEASURE sul banco): le scelte dello studente costruiscono una netlist,
+// il simulatore la risolve, ex.goal(soluzione, scelte) dice cosa è giusto. Nessuna risposta scritta nel codice.
+function checkCircuit(ex, choices) {
+  const parts = ex.build(choices);
+  let items, sol = null;
+  try { sol = new ESE.Circuit(parts).dc(); items = ex.goal(sol, choices).map(x => Array.isArray(x) ? { ok: !!x[0], msg: x[1], got: x[2] } : x); }
+  catch (e) { items = [{ ok: false, msg: 'Il circuito non si risolve: ' + e.message }]; }
+  return { ok: items.length > 0 && items.every(i => i.ok), items, sol, parts };
+}
+
+ESE.verify = { checkCircuit, runExercise, runScenario, compileCached, expectedAnswers, checkAnswers, parseNumber, stripComments };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

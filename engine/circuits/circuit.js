@@ -126,7 +126,7 @@ class Circuit {
     for (const p of this.parts) {
       if (p.type === 'D') { const m = DIODES[p.model] || DIODES['1n4148']; if (cur[p.id] > m.imax) res.warnings.push(`${p.id}: ${(cur[p.id] * 1000).toFixed(1)} mA supera il massimo di ${(m.imax * 1000).toFixed(0)} mA del ${m.label}.`); }
       if (p.type === 'R' && p.watt && Math.abs(res.p(p.id)) > p.watt) res.warnings.push(`${p.id}: dissipa ${res.p(p.id).toFixed(3)} W, oltre i ${p.watt} W ammessi.`);
-      if (p.gpio && Math.abs(cur[p.id]) > 0.04) res.warnings.push(`${p.id}: ${(Math.abs(cur[p.id]) * 1000).toFixed(1)} mA da un pin del 328P: oltre il massimo assoluto di 40 mA (datasheet §28.1).`);
+      if (p.gpio && Math.abs(cur[p.id]) > 0.04) res.warnings.push(`${p.id}: ${(Math.abs(cur[p.id]) * 1000).toFixed(1)} mA da un pin del 328P: oltre il massimo assoluto di 40 mA (datasheet, «Absolute Maximum Ratings»).`);
     }
     return res;
   }
