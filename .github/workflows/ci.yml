@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collaudo:
+    name: Collaudo (emulatore, compilatore, curriculum)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: La tabella dei registri coincide con quella generata da avr-libc
+        run: |
+          node tools/gen-regs.js
+          git diff --exit-code engine/avr/regs-atmega328p.js
+      - name: Prove
+        run: node validation/run.js
+
+  avr-gcc:
+    name: Confronto con avr-gcc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Toolchain AVR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-avr binutils-avr avr-libc
+          avr-gcc --version | head -1
+      - name: Stessi programmi con avr-gcc ed ese-cc, eseguiti nell'emulatore
+        run: node validation/avr-gcc-diff.js
+
+  pages:
+    name: Pubblica l'arena su GitHub Pages
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [collaudo]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepara il sito (solo i file serviti al browser)
+        run: |
+          mkdir _site
+          cp -r index.html arena engine curriculum hardware machines assets _site/ 2>/dev/null || true
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
