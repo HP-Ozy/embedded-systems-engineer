@@ -135,7 +135,12 @@ const E12 = [];
 for (let d = 10; d <= 100000; d *= 10) for (const m of [1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2]) E12.push(Math.round(m * d));
 E12.push(1000000);
 
-ESE.curriculum = { E12, STAGES, DOMAINS, TYPES, LAYERS, PROJECTS, byId, status, checkGraph, closure, path, CONCEPTS };
+// Tappa della mappa di uno strato: quella del suo dominio, salvo i primi strati di elettronica,
+// che coprono le tappe «Elettrone» e «Transistor».
+const LAYER_STAGE = { e01: 'elettrone', e05: 'transistor', e06: 'transistor' };
+const stageOf = l => LAYER_STAGE[l.id] || DOMAINS[l.domain].stage;
+
+ESE.curriculum = { stageOf, E12, STAGES, DOMAINS, TYPES, LAYERS, PROJECTS, byId, status, checkGraph, closure, path, CONCEPTS };
 ESE.layer = layer;
 ESE.project = project;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

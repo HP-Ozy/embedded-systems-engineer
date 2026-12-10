@@ -207,8 +207,15 @@ int main(void) {
 });
 test('periferiche: brown-out sotto 2,7 V e ripartenza con BORF', () => {
   const { m } = cc(`#include <avr/io.h>\nint main(void) { GPIOR0 = MCUSR; MCUSR = 0; while (1) { } }`);
-  m.runMs(1); m.setVcc(2.0); m.runMs(1); vero(m.cpu.halted); m.setVcc(5.0); m.runMs(1);
+  m.runMs(1); m.setVcc(2.0); m.runMs(1); vero(m.cpu.resetHold, 'tenuto in reset'); m.setVcc(5.0); m.runMs(1);
   vero(m.debugOut[1] & 4, 'BORF');
+});
+test('periferiche: durante il brown-out il tempo scorre e la tensione può risalire da sola', () => {
+  const { m } = cc(`#include <avr/io.h>\nint main(void) { DDRB = 0x20; PORTB = 0x20; while (1) { } }`);
+  m.atMs(2, x => x.setVcc(2.2)); m.atMs(5, x => x.setVcc(5.0));
+  m.runMs(4); vero(m.cpu.resetHold && m.level('D13') !== 1, 'in reset il pin è un ingresso');
+  m.runMs(4); vero(!m.cpu.resetHold && m.level('D13') === 1, 'ripartito dopo il ritorno della tensione');
+  vicino(m.ms, 8, 0.01);
 });
 test('periferiche: una ISR mancante fa ripartire il programma (__bad_interrupt)', () => {
   const { m } = cc(`#include <avr/io.h>\n#include <avr/interrupt.h>\nint main(void) { GPIOR0 = 1; TIMSK0 = _BV(TOIE0); TCCR0B = 1; sei(); while (1) { } }`);

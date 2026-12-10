@@ -95,6 +95,8 @@ class AvrCpu {
   /* ── esecuzione ── */
   step() {
     if (this.halted) return 0;
+    // Tenuto in reset (per esempio dal brown-out): la CPU non esegue, ma il tempo e il mondo esterno vanno avanti.
+    if (this.resetHold) { this.cycles += 16; if (this.onHold) this.onHold(16, this.cycles); return 16; }
     // Gli interrupt vengono serviti tra un'istruzione e l'altra. Dopo SEI e RETI viene sempre
     // eseguita almeno un'altra istruzione (datasheet, "Reset and Interrupt Handling").
     if (this.irqCheck && (this.data[SREG] & 0x80)) {

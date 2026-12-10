@@ -2,10 +2,30 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Embedded Systems Engineer</title>
+<meta name="description" content="Laboratorio di ingegneria embedded nel browser: C bare-metal, ATmega328P emulato, periferiche, sensori, motori, real-time, protocolli industriali, macchine. Offline, senza account, senza IA.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="arena/style.css">
 </head>
 <body>
-<div id="app"></div>
+<header class="top">
+  <a class="brand" href="#/"><img src="assets/logo.svg" alt="" width="28" height="28"><span>Embedded Systems Engineer</span></a>
+  <nav>
+    <a href="#/">Mappa</a>
+    <a href="#/percorso">Percorso</a>
+    <a href="#/banco">Banco di lavoro</a>
+    <a href="#/circuiti">Circuiti</a>
+    <a href="#/macchine">Macchine</a>
+    <a href="#/laboratorio">Laboratorio fisico</a>
+    <a href="#/grafo">Grafo</a>
+    <a href="#/glossario">Glossario</a>
+    <a href="#/progressi">Progressi</a>
+  </nav>
+</header>
+<main id="main"><noscript>L'arena richiede JavaScript. Funziona interamente nel browser, anche senza rete.</noscript></main>
+<footer class="foot">Open source (MIT) · funziona offline · nessun account · nessuna intelligenza artificiale · verifiche deterministiche · <a href="https://github.com/HP-Ozy/embedded-systems-engineer">codice sorgente</a></footer>
+<!-- motore: emulatore, compilatore, verifiche, circuiti, curriculum (caricati anche dai collaudi in Node) -->
 <script src="engine/avr/regs-atmega328p.js"></script>
 <script src="engine/avr/cpu.js"></script>
 <script src="engine/avr/asm.js"></script>
@@ -32,5 +52,15 @@
 <script src="curriculum/10-safety.js"></script>
 <script src="curriculum/11-system-integration.js"></script>
 <script src="curriculum/12-professional.js"></script>
+<script src="hardware/inventory.js"></script>
+<script src="machines/core.js"></script>
+<script src="machines/conveyor.js"></script>
+<!-- interfaccia -->
+<script src="arena/ui.js"></script>
+<script src="arena/workbench.js"></script>
+<script src="arena/bench.js"></script>
+<script src="arena/machines.js"></script>
+<script src="arena/lab.js"></script>
+<script src="arena/app.js"></script>
 </body>
 </html>

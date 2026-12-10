@@ -38,7 +38,8 @@ function runExercise(ex, source, opts = {}) {
   for (const [re, msg] of ex.forbid || []) if (re.test(bare)) { out.notes.push({ ok: false, msg }); }
   if (out.notes.some(n => !n.ok)) return out;
   out.stage = 'run';
-  const ref = ex.solution ? compileCached(ex.solution) : null;
+  // compareRef: false quando le verifiche non confrontano con l'esecuzione della soluzione (si risparmia metà del tempo)
+  const ref = ex.solution && ex.compareRef !== false ? compileCached(ex.solution) : null;
   if (ex.solution && !ref.ok) throw new Error(`La soluzione di «${ex.id}» non compila: ${ref.errors[0].msg} (riga ${ref.errors[0].line})`);
   let allOk = true;
   for (const sc of ex.scenarios || []) {

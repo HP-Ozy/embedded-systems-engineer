@@ -29,14 +29,16 @@ class Atmega328p {
     this.eeprom = new P.Eeprom(this);
     this.spi = new P.Spi(this);
     // GPIOR0 è un registro libero: qui fa anche da canale di debug (ogni scrittura viene registrata).
-    this.debugOut = [];
+    // debugLog conserva anche l'istante di ogni scrittura (serve per esempio al visualizzatore delle macchine a stati).
+    this.debugOut = []; this.debugLog = [];
     { const g0 = ESE.ATMEGA328P.regs.find(r => r.name === 'GPIOR0').addr;
-      this.cpu.writeHooks[g0] = v => { this.cpu.data[g0] = v; this.debugOut.push(v); }; }
+      this.cpu.writeHooks[g0] = v => { this.cpu.data[g0] = v; this.debugOut.push(v); if (this.debugLog.length < 100000) this.debugLog.push({ v, cycle: this.cpu.cycles }); }; }
     // Eventi del mondo esterno (pulsanti, segnali, modelli fisici) in ordine di tempo, in cicli di clock.
     const mcu = this;
     this.scheduler = { events: [], isActive() { return this.events.length > 0; }, reset() {},
       tick(n, now) { const ev = this.events; while (ev.length && ev[0].at <= now) { const e = ev.shift(); e.fn(mcu); } if (!ev.length) mcu.refresh(); } };
     // Solo le periferiche attive vengono aggiornate a ogni istruzione: un timer fermo non costa nulla.
+    this.cpu.onHold = (n, now) => this.scheduler.tick(n, now);
     this.allPeripherals = [this.scheduler, this.gpio, this.timer0, this.timer1, this.timer2, this.extint, this.adc, this.usart, this.wdt, this.eeprom, this.spi];
     this.cpu.peripherals = [];
     const cpuReset = this.cpu.reset.bind(this.cpu);
@@ -113,10 +115,13 @@ class Atmega328p {
   // Brown-out: sotto la soglia il chip resta in reset (BODLEVEL 2,7 V assunto, Tabella 29-12: VBOT tip. 2,7 V)
   setVcc(v) {
     const was = this.vcc; this.vcc = v; this.adc.avcc = v;
-    if (v < 2.7 && was >= 2.7) { this.brownout = true; this.cpu.halted = true; this.cpu.haltReason = 'brown-out'; }
-    if (v >= 2.7 && this.brownout) { this.brownout = false; this.cpu.halted = false; this.resetFrom('brown-out'); }
+    if (v < 2.7 && was >= 2.7) {
+      // il chip va in reset (i pin tornano ingressi) e ci resta finché la tensione non risale
+      this.brownout = true; this.cpu.reset('brown-out'); this.cpu.resetHold = true;
+      this.cpu.emit('diag', { kind: 'brown-out', msg: `VCC a ${v} V, sotto la soglia di brown-out: il chip resta in reset.`, cycle: this.cpu.cycles });
+    }
+    if (v >= 2.7 && this.brownout) { this.brownout = false; this.cpu.resetHold = false; this.resetFrom('brown-out'); }
   }
-
   // Pianifica fn(mcu) al ciclo «at» (assoluto)
   at(cycle, fn) {
     const ev = this.scheduler.events, e = { at: cycle, fn };
