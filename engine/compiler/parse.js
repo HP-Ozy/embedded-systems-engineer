@@ -577,7 +577,8 @@ class Parser {
       const ct = common(lt, rt);
       if (ct.uns && (!lt.uns || !rt.uns)) {
         const neg = e => { const v = this.constVal(e); return v !== null && v < 0; };
-        if (neg(l) || neg(r) || (promote(lt).uns !== promote(rt).uns && promote(lt).size === promote(rt).size))
+        const nonNegConst = e => { const v = this.constVal(e); return v !== null && v >= 0; };
+        if (neg(l) || neg(r) || (promote(lt).uns !== promote(rt).uns && promote(lt).size === promote(rt).size && !nonNegConst(l) && !nonNegConst(r)))
           this.warnings.push({ line, msg: `Confronto tra un valore con segno e uno senza segno: il C li confronta entrambi come ${tname(ct)}.`, hint: 'Un numero negativo convertito in unsigned diventa grandissimo: -1 > 0U è vero!' });
       }
       return { k: 'cmp', op, l: this.conv(l, ct), r: this.conv(r, ct), ctype: ct, type: T.int, line };

@@ -32,8 +32,12 @@ class Atmega328p {
     this.debugOut = [];
     { const g0 = ESE.ATMEGA328P.regs.find(r => r.name === 'GPIOR0').addr;
       this.cpu.writeHooks[g0] = v => { this.cpu.data[g0] = v; this.debugOut.push(v); }; }
+    // Eventi del mondo esterno (pulsanti, segnali, modelli fisici) in ordine di tempo, in cicli di clock.
+    const mcu = this;
+    this.scheduler = { events: [], isActive() { return this.events.length > 0; }, reset() {},
+      tick(n, now) { const ev = this.events; while (ev.length && ev[0].at <= now) { const e = ev.shift(); e.fn(mcu); } if (!ev.length) mcu.refresh(); } };
     // Solo le periferiche attive vengono aggiornate a ogni istruzione: un timer fermo non costa nulla.
-    this.allPeripherals = [this.gpio, this.timer0, this.timer1, this.timer2, this.extint, this.adc, this.usart, this.wdt, this.eeprom, this.spi];
+    this.allPeripherals = [this.scheduler, this.gpio, this.timer0, this.timer1, this.timer2, this.extint, this.adc, this.usart, this.wdt, this.eeprom, this.spi];
     this.cpu.peripherals = [];
     const cpuReset = this.cpu.reset.bind(this.cpu);
     this.cpu.reset = cause => { this.cpu.peripherals = this.allPeripherals; cpuReset(cause); this.refresh(); };
@@ -111,6 +115,42 @@ class Atmega328p {
     const was = this.vcc; this.vcc = v; this.adc.avcc = v;
     if (v < 2.7 && was >= 2.7) { this.brownout = true; this.cpu.halted = true; this.cpu.haltReason = 'brown-out'; }
     if (v >= 2.7 && this.brownout) { this.brownout = false; this.cpu.halted = false; this.resetFrom('brown-out'); }
+  }
+
+  // Pianifica fn(mcu) al ciclo «at» (assoluto)
+  at(cycle, fn) {
+    const ev = this.scheduler.events, e = { at: cycle, fn };
+    let i = ev.length; while (i > 0 && ev[i - 1].at > cycle) i--;
+    ev.splice(i, 0, e); this.refresh();
+  }
+  atMs(ms, fn) { this.at(Math.round(ms * this.fcpu / 1000), fn); }
+  // Un dispositivo esterno trasmette dei byte sul pin RXD (PD0), col proprio baud rate:
+  // se il firmware ha configurato un baud diverso, riceve caratteri sbagliati, come nella realtà.
+  uartSend(bytes, baud = 9600, startCycle = this.cpu.cycles + 100, opts = {}) {
+    const bit = this.fcpu / baud; let t = startCycle;
+    const data = typeof bytes === 'string' ? [...bytes].map(c => c.charCodeAt(0)) : bytes;
+    this.at(t, m => { if (m.gpio.ports.D.ext[0] === null) m.drive('D0', 1); });
+    for (const b of data) {
+      const bits = [0]; for (let i = 0; i < 8; i++) bits.push((b >> i) & 1);
+      if (opts.parity) { let p = 0; for (let i = 0; i < 8; i++) p ^= (b >> i) & 1; bits.push(opts.parity === 'odd' ? p ^ 1 : p); }
+      bits.push(1); if (opts.stop2) bits.push(1);
+      for (const v of bits) { const at = Math.round(t); this.at(at, m => m.drive('D0', v)); t += bit; }
+      t += (opts.gapBits || 0) * bit;
+    }
+    return Math.round(t);
+  }
+  // Pulsante con rimbalzi: una sequenza di commutazioni rapide prima di stabilizzarsi (modello deterministico).
+  press(pin, atMs, opts = {}) {
+    const level = opts.activeLow === false ? 1 : 0, rest = level ^ 1;
+    const bounces = opts.bounces === undefined ? 0 : opts.bounces, gap = opts.bounceUs || 150;
+    let t = atMs * 1000;
+    for (let i = 0; i < bounces; i++) { this.atMs(t / 1000, m => m.drive(pin, level)); t += gap * (1 + (i % 3)); this.atMs(t / 1000, m => m.drive(pin, rest)); t += gap; }
+    this.atMs(t / 1000, m => m.drive(pin, level));
+    if (opts.holdMs) {
+      let r = t + opts.holdMs * 1000;
+      for (let i = 0; i < bounces; i++) { this.atMs(r / 1000, m => m.drive(pin, rest)); r += gap; this.atMs(r / 1000, m => m.drive(pin, level)); r += gap * (1 + (i % 2)); }
+      this.atMs(r / 1000, m => m.drive(pin, rest));
+    }
   }
 
   // Comodità per chi scrive i test e le visualizzazioni

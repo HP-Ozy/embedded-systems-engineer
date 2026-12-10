@@ -29,9 +29,9 @@ class Gpio {
       cpu.writeHooks[p.port] = v => { cpu.data[p.port] = v; this.update(L); };
     }
     this.listeners = [];
-    this.trace = [];
+    this.trace = []; this.maxTrace = 400000; this.truncatedBefore = 0;
   }
-  reset() { for (const L in this.ports) { this.ports[L].override.fill(null); this.update(L, true); } }
+  reset() { for (const L in this.ports) { this.ports[L].override.fill(null); this.ports[L].dirty = true; this.update(L, true); } }
   isActive() { return false; }
   tick() {}
   onChange(f) { this.listeners.push(f); }
@@ -48,6 +48,10 @@ class Gpio {
   }
   update(L, silent) {
     const p = this.ports[L], d = this.mcu.cpu.data;
+    // scorciatoia: se nessun ingresso del calcolo è cambiato, nessun pin può essere cambiato
+    const key = d[p.ddr] | (d[p.port] << 8);
+    if (key === p.lastKey && !p.dirty && !silent) return;
+    p.lastKey = key; p.dirty = false;
     for (let b = 0; b < p.n; b++) {
       const v = this.compute(L, b);
       const isOut = ((d[p.ddr] >> b) & 1) || (p.override[b] && p.override[b].out);
@@ -60,6 +64,8 @@ class Gpio {
         p.level[b] = v;
         if (!silent) {
           const ev = { cycle: this.mcu.cpu.cycles, pin: L + b, level: v };
+          // La traccia tiene gli ultimi eventi: un programma che commuta i pin di continuo non riempie la memoria.
+          if (this.trace.length >= this.maxTrace) { this.trace.splice(0, this.maxTrace >> 1); this.truncatedBefore = this.trace[0].cycle; }
           this.trace.push(ev);
           for (const f of this.listeners) f(ev);
         }
@@ -78,10 +84,10 @@ class Gpio {
   }
   setExternal(pin, value) {  // un circuito esterno forza il pin: 0, 1 oppure null (scollegato)
     const L = pin[0], b = +pin.slice(1), p = this.ports[L];
-    p.ext[b] = value; this.update(L);
+    p.ext[b] = value; p.dirty = true; this.update(L);
   }
   setVoltage(pin, volts) { const L = pin[0], b = +pin.slice(1); this.ports[L].volt[b] = volts; }
-  setOverride(pin, ov) { const L = pin[0], b = +pin.slice(1); this.ports[L].override[b] = ov; this.update(L); }
+  setOverride(pin, ov) { const L = pin[0], b = +pin.slice(1); this.ports[L].override[b] = ov; this.ports[L].dirty = true; this.update(L); }
   level(pin) { return this.ports[pin[0]].level[+pin.slice(1)]; }
   isOutput(pin) { const p = this.ports[pin[0]], b = +pin.slice(1); return ((this.mcu.cpu.data[p.ddr] >> b) & 1) === 1; }
 }
